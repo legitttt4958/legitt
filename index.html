@@ -17695,6 +17695,7 @@ function salvarCert(cert, opc = {}) {
             veredito: c.veredito, emissao: c.emissao, validade: c.validade,
             autenticador: c.autenticador, colaborador: c.colaborador,
             titular: c.titular, anterior: c.anterior || "", link: c.link || "",
+            origem: c.origem || "",
         };
         const novo = [resumo, ...idx.filter((x) => x.id !== c.id)]
             .sort((a, b) => (b.emissao || "").localeCompare(a.emissao || ""));
@@ -18917,6 +18918,9 @@ function desenharCertificado(ctx, c, imgs, W, H) {
     ctx.strokeRect(20.5, 20.5, W - 41, H - 41);
 }
 async function gerarImagem(c, cache) {
+    /* certificado antigo importado: a imagem é a original, nunca redesenhada */
+    if (c.imagemOriginal)
+        return c.imagemOriginal;
     const fotos = c.fotos || [];
     const imgs = await Promise.all(fotos.map((f) => carregarImg(f.src, cache)));
     const cv = document.createElement("canvas");
@@ -19000,7 +19004,7 @@ function Botao({ children, onClick, variante = "solido", disabled, href, downloa
     return (React.createElement("button", { type: "button", onClick: onClick, disabled: disabled, style: estilos[variante] }, children));
 }
 /* Painel da aba Arquivo: sincronização entre aparelhos e backup */
-function PainelSync({ sync, conexao, setConexao, conectar, sincronizarJa, desligar, baixarBackup, restaurarBackup }) {
+function PainelSync({ sync, conexao, setConexao, conectar, sincronizarJa, desligar, baixarBackup, restaurarBackup, importarAntigos }) {
     const quando = sync.ultima ? sync.ultima.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
     const cor = sync.estado === "erro" ? OXBLOOD : sync.estado === "offline" ? "#8A6D1F" : VERDE;
     const status = !sync.ativo
@@ -19036,7 +19040,11 @@ function PainelSync({ sync, conexao, setConexao, conectar, sincronizarJa, deslig
             React.createElement("label", { style: linkBotao },
                 "Restaurar backup",
                 React.createElement("input", { type: "file", accept: ".json,application/json", style: { display: "none" },
-                    onChange: (e) => { const a = e.target.files && e.target.files[0]; e.target.value = ""; if (a) restaurarBackup(a); } })))),
+                    onChange: (e) => { const a = e.target.files && e.target.files[0]; e.target.value = ""; if (a) restaurarBackup(a); } })),
+            React.createElement("label", { style: linkBotao },
+                "Importar certificados antigos",
+                React.createElement("input", { type: "file", accept: ".json", style: { display: "none" },
+                    onChange: (e) => { const a = e.target.files && e.target.files[0]; e.target.value = ""; if (a) importarAntigos(a); } })))),
         conexao && (React.createElement("div", { style: { border: `1px solid ${INK}`, padding: 18, marginTop: 14, maxWidth: 520 } },
             React.createElement("div", { style: { fontSize: 12.5, lineHeight: 1.6, marginBottom: 16 } },
                 "Conecte este aparelho ao reposit\u00F3rio ", React.createElement("b", null, "privado"),
@@ -19159,8 +19167,10 @@ function App() {
     /* Certificado reaberto do arquivo: mantém a assinatura e a Cifra com que
        foi emitido, mesmo que este aparelho tenha outra chave. */
     const doArquivo = !!form.sigOrigem && form.sigOrigem === form.id;
-    const sigEf = doArquivo && form.sig ? form.sig : sig;
-    const cifraEf = doArquivo && form.cifra ? form.cifra : cifraNova;
+    /* certificado antigo importado: vale o código impresso nele, não há assinatura a recalcular */
+    const importado = form.origem === "importado";
+    const sigEf = importado ? "" : doArquivo && form.sig ? form.sig : sig;
+    const cifraEf = importado ? "" : doArquivo && form.cifra ? form.cifra : cifraNova;
     const negativo = form.veredito === "inautentico";
     /* número digitado que já pertence a outro certificado do arquivo */
     const idRepetido = !!form.id && !doArquivo && indice.some((c) => c.id === form.id.trim());
@@ -19250,7 +19260,7 @@ function App() {
                 setAviso("Este número já existe no arquivo. Toque em Gerar para criar um novo.");
             return "Atenção: este número já existe no arquivo. O certificado não foi arquivado.";
         }
-        if (!sigEf)
+        if (!sigEf && !importado)
             return "Atenção: a assinatura ainda não ficou pronta. Tente de novo.";
         /* nada mudou desde o último salvamento: não grava de novo */
         if (auto && ultimoSalvo.current === chaveDesenho)
@@ -19356,7 +19366,7 @@ function App() {
         arquivarDepois();
     };
     /* Parecer negativo não tem código de validação: nem na imagem, nem na mensagem */
-    const codigoAtual = negativo ? "" : codigoDaAssinatura(sigEf ? hexParaBytes(sigEf) : null);
+    const codigoAtual = negativo ? "" : importado ? (form.codigo || "") : codigoDaAssinatura(sigEf ? hexParaBytes(sigEf) : null);
     /* Mensagem que acompanha o certificado */
     const textoEnvio = () => {
         const v = VEREDITOS[form.veredito] || VEREDITOS.autentico;
@@ -19455,7 +19465,7 @@ function App() {
             ...VAZIO,
             ...c,
             id: novoId(),
-            versao: VERSAO_CERT, sig: "", cifra: "", sigOrigem: "", link: "",
+            versao: VERSAO_CERT, sig: "", cifra: "", sigOrigem: "", link: "", origem: "", codigo: "", imagemOriginal: "",
             anterior: c.id,
             titular: "",
             emissao: hoje(),
@@ -19470,7 +19480,7 @@ function App() {
         setForm((f) => ({
             ...f,
             id: novoId(),
-            versao: VERSAO_CERT, sig: "", cifra: "", sigOrigem: "", link: "",
+            versao: VERSAO_CERT, sig: "", cifra: "", sigOrigem: "", link: "", origem: "", codigo: "", imagemOriginal: "",
             titular: "",
             fotos: [],
             observacoes: "",
@@ -19578,7 +19588,9 @@ function App() {
         /* sem registro aqui: confere com todas as chaves da Legitt, inclusive as de outros aparelhos */
         let bate = false;
         if (codInformado) {
-            if (sigRegistro)
+            if (registro && registro.codigo)
+                bate = normalizarNome(registro.codigo) === codInformado;
+            else if (sigRegistro)
                 bate = normalizarNome(codigoDaAssinatura(sigRegistro)) === codInformado;
             else {
                 const { todas } = await lerChaves();
@@ -19736,6 +19748,31 @@ function App() {
             setAviso("N\u00E3o foi poss\u00EDvel ler o backup.");
         }
     };
+    /* ---- Certificados antigos, emitidos antes do arquivo: entram com a imagem original ---- */
+    const importarAntigos = async (arquivo) => {
+        try {
+            const pacote = JSON.parse(await arquivo.text());
+            if (pacote.formato !== "legitt-importacao-1")
+                return setAviso("Este arquivo n\u00E3o \u00E9 uma importa\u00E7\u00E3o de certificados da Legitt.");
+            let novos = 0, jaTinha = 0;
+            for (const c of pacote.certificados || []) {
+                if (!c || !c.id)
+                    continue;
+                if (await lerCert(c.id)) {
+                    jaTinha++;
+                    continue;
+                }
+                await salvarCert({ ...VAZIO, versao: 1, ...c, origem: "importado" });
+                novos++;
+            }
+            setIndice(await lerIndice());
+            agendarSync();
+            setAviso(`${novos} certificado(s) antigo(s) importado(s)${jaTinha ? `; ${jaTinha} j\u00E1 estava(m) no arquivo` : ""}.`);
+        }
+        catch {
+            setAviso("N\u00E3o foi poss\u00EDvel ler o arquivo de importa\u00E7\u00E3o.");
+        }
+    };
     const abas = [["emitir", "Emitir"], ["arquivo", "Arquivo"], ["verificar", "Verificar"]];
     return (React.createElement("div", { style: { background: CANVAS_BG, minHeight: "100vh", color: INK, fontFamily: GEO } },
         React.createElement("style", null, `
@@ -19788,10 +19825,14 @@ function App() {
                                 fontSize: 9.5, letterSpacing: ".2em", textTransform: "uppercase",
                                 color: MUTED, background: "none", border: "none", cursor: "pointer",
                             } }, "Limpar")),
+                    importado && (React.createElement("div", { style: { border: `1px solid ${INK}`, background: "rgba(13,13,12,.04)", padding: "14px 16px", marginBottom: 20, fontSize: 12.5, lineHeight: 1.6 } },
+                        React.createElement(Rotulo, null, "Certificado antigo importado"),
+                        React.createElement("div", { style: { marginTop: 8 } }, "Emitido antes do arquivo autom\u00E1tico. A imagem \u00E9 a original, enviada ao cliente, e n\u00E3o muda se voc\u00EA editar os campos. C\u00F3digo impresso: ",
+                            React.createElement("span", { style: { fontFamily: MONO } }, form.codigo || "\u2014"), "."))),
                     React.createElement(Campo, { label: "Identifica\u00E7\u00E3o do certificado" },
                         React.createElement("div", { className: "flex items-center gap-3" },
-                            React.createElement(Entrada, { value: form.id, onChange: set("id"), style: { fontFamily: MONO, fontSize: 13 } }),
-                            React.createElement("button", { onClick: () => setForm((f) => ({ ...f, id: novoId(), versao: VERSAO_CERT })), style: {
+                            React.createElement(Entrada, { value: form.id, onChange: set("id"), readOnly: importado, style: { fontFamily: MONO, fontSize: 13 } }),
+                            !importado && React.createElement("button", { onClick: () => setForm((f) => ({ ...f, id: novoId(), versao: VERSAO_CERT })), style: {
                                     fontSize: 9.5, letterSpacing: ".16em", textTransform: "uppercase",
                                     color: MUTED, background: "none", border: `1px solid ${HAIR}`,
                                     padding: "7px 10px", cursor: "pointer", whiteSpace: "nowrap",
@@ -19948,7 +19989,7 @@ function App() {
                 React.createElement("div", { className: "lg-cola" },
                     React.createElement("div", { className: "flex items-center justify-between mb-3" },
                         React.createElement(Rotulo, null, "Imagem para enviar"),
-                        React.createElement("span", { style: { fontFamily: MONO, fontSize: 10, color: MUTED } }, gerando ? "gerando…" : `${IMG_W}×${IMG_H} · jpg`)),
+                        React.createElement("span", { style: { fontFamily: MONO, fontSize: 10, color: MUTED } }, gerando ? "gerando…" : importado ? "imagem original" : `${IMG_W}×${IMG_H} · jpg`)),
                     React.createElement("div", { style: {
                             background: PAPER, border: `1px solid ${HAIR}`, padding: 14,
                             maxWidth: 560, opacity: gerando ? 0.55 : 1, transition: "opacity .2s",
@@ -19988,7 +20029,7 @@ function App() {
                                 background: "none", border: "none", color: MUTED, cursor: "pointer",
                                 fontFamily: GEO, padding: "6px 4px",
                             } }, "Restaurar")),
-                    React.createElement(PainelSync, { sync, conexao, setConexao, conectar, sincronizarJa: rodarSync, desligar, baixarBackup, restaurarBackup })),
+                    React.createElement(PainelSync, { sync, conexao, setConexao, conectar, sincronizarJa: rodarSync, desligar, baixarBackup, restaurarBackup, importarAntigos })),
                 !carregando && indice.length > 0 && (React.createElement("div", { className: "px-6", style: {
                         display: "grid", gridTemplateColumns: "repeat(4, 1fr)",
                         borderBottom: `1px solid ${HAIR}`,
@@ -20010,7 +20051,8 @@ function App() {
                     const vencido = c.validade && c.validade < hoje();
                     return (React.createElement("div", { key: c.id, className: "px-6 py-4 flex items-center gap-5", style: { borderBottom: `1px solid ${HAIR}`, flexWrap: "wrap" } },
                         React.createElement("div", { style: { width: 8, height: 8, background: v.cor, flexShrink: 0 } }),
-                        React.createElement("div", { style: { fontFamily: MONO, fontSize: 12, width: 150, flexShrink: 0 } }, c.id),
+                        React.createElement("div", { style: { fontFamily: MONO, fontSize: 12, width: 150, flexShrink: 0 } }, c.id,
+                            c.origem === "importado" && React.createElement("div", { style: { fontFamily: GEO, fontSize: 9, letterSpacing: ".16em", textTransform: "uppercase", color: MUTED, marginTop: 3 } }, "importado")),
                         React.createElement("div", { className: "flex-1", style: { minWidth: 0 } },
                             React.createElement("div", { style: { fontSize: 14 } }, c.marca),
                             React.createElement("div", { style: { fontSize: 12, color: MUTED } }, [c.modelo, c.categoria].filter(Boolean).join(" · ") || "—")),
