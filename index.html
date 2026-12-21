@@ -17780,6 +17780,11 @@ const normalizarNome = (t) => String(t || "")
     .replace(/[^A-Z0-9]/g, "");
 /* O código de validação nasce do número do certificado. */
 const msgCodigo = (id) => `LEGITT-COD|${id}`;
+/* A partir da versão 2 do certificado, a Cifra nasce de uma assinatura
+   separada: o desenho continua único, mas não revela nada do código.
+   Certificados da versão 1 continuam desenhados exatamente como foram emitidos. */
+const msgCifra = (id) => `LEGITT-CIFRA|${id}`;
+const VERSAO_CERT = 2;
 /* ==========================================================================
    QR Code — codificador próprio, modo byte, correção de erro nível M.
    Escrito à mão porque o aplicativo roda offline: nada de CDN em runtime.
@@ -18441,9 +18446,10 @@ function desenharCertificado(ctx, c, imgs, W, H) {
     const seloCy = assinaturasBase - 52;
     selo(ctx, seloCx, seloCy, seloR, v.cor);
     const sigBytes = c.sig ? hexParaBytes(c.sig) : null;
+    const cifraBytes = (c.versao || 1) >= 2 ? (c.cifra ? hexParaBytes(c.cifra) : null) : sigBytes;
     const cifraCx = seloCx + seloR + 18 + cifraLado / 2;
-    if (sigBytes) {
-        cifraNoCanvas(ctx, sigBytes, cifraCx, seloCy, cifraLado / 2, INK);
+    if (cifraBytes) {
+        cifraNoCanvas(ctx, cifraBytes, cifraCx, seloCy, cifraLado / 2, INK);
         ctx.fillStyle = MUTED;
         ctx.font = fonte(14);
         ctx.textBaseline = "alphabetic";
@@ -18611,7 +18617,7 @@ const VAZIO = {
     titular: "", metodo: "Análise digital por fotografias", pontos: [], observacoes: "",
     autenticador: "", colaborador: "", veredito: "autentico", anterior: "",
     emissao: hoje(), validade: addMeses(hoje(), 6), fotos: [], marcaDagua: true,
-    link: "",
+    link: "", versao: VERSAO_CERT,
 };
 function App() {
     const [aba, setAba] = useState("emitir");
@@ -18620,6 +18626,7 @@ function App() {
     const [pasta, setPasta] = useState(null);
     const [chave, setChave] = useState("");
     const [sig, setSig] = useState("");
+    const [cifraNova, setCifraNova] = useState("");
     const [secoes, setSecoes] = useState({
         item: true, fotos: false, parecer: true, resp: false, pasta: false,
     });
@@ -18653,26 +18660,40 @@ function App() {
             setCarregando(false);
         })();
     }, []);
+    /* Certificado reaberto do arquivo: mantém a assinatura e a Cifra com que
+       foi emitido, mesmo que este aparelho tenha outra chave. */
+    const doArquivo = !!form.sigOrigem && form.sigOrigem === form.id;
+    const sigEf = doArquivo && form.sig ? form.sig : sig;
+    const cifraEf = doArquivo && form.cifra ? form.cifra : cifraNova;
+    const negativo = form.veredito === "inautentico";
+    /* número digitado que já pertence a outro certificado do arquivo */
+    const idRepetido = !!form.id && !doArquivo && indice.some((c) => c.id === form.id.trim());
     /* assinatura leve do certificado, para não redesenhar à toa */
     const chaveDesenho = useMemo(() => {
         const f = (form.fotos || []).map((x) => x.src.slice(-40) + "|" + (x.legenda || "")).join("~");
         return JSON.stringify([
             form.id, form.marca, form.modelo, form.categoria, form.materiais, form.condicao,
             form.titular, form.metodo, form.pontos, form.observacoes, form.autenticador,
-            form.colaborador, form.veredito, form.emissao, form.validade, form.marcaDagua, f, sig,
+            form.colaborador, form.veredito, form.emissao, form.validade, form.marcaDagua, f,
+            form.link, form.anterior, form.versao, sigEf, cifraEf,
         ]);
-    }, [form, sig]);
+    }, [form, sigEf, cifraEf]);
     useEffect(() => {
         let vivo = true;
         if (!chave || !form.id) {
             setSig("");
+            setCifraNova("");
             return;
         }
-        assinar(chave, msgCodigo(form.id))
-            .then((b) => { if (vivo)
-            setSig(bytesParaHex(b)); })
-            .catch(() => { if (vivo)
-            setSig(""); });
+        Promise.all([assinar(chave, msgCodigo(form.id)), assinar(chave, msgCifra(form.id))])
+            .then(([a, b]) => { if (vivo) {
+            setSig(bytesParaHex(a));
+            setCifraNova(bytesParaHex(b));
+        } })
+            .catch(() => { if (vivo) {
+            setSig("");
+            setCifraNova("");
+        } });
         return () => { vivo = false; };
     }, [chave, form.id]);
     useEffect(() => {
@@ -18680,7 +18701,7 @@ function App() {
         setGerando(true);
         const t = setTimeout(async () => {
             try {
-                const d = await gerarImagem({ ...form, sig }, cacheImgs.current);
+                const d = await gerarImagem({ ...form, sig: sigEf, cifra: cifraEf }, cacheImgs.current);
                 if (vivo) {
                     setImagem(d);
                     setGerando(false);
@@ -18726,9 +18747,15 @@ function App() {
             setSecoes((v) => ({ ...v, resp: true }));
             return setAviso("Informe o autenticador responsável.");
         }
+        if (idRepetido) {
+            return setAviso("Este número já existe no arquivo. Toque em Gerar para criar um novo.");
+        }
         try {
-            const idx = await salvarCert({ ...form, sig });
+            const { sigOrigem, ...dados } = form;
+            const idx = await salvarCert({ ...dados, sig: sigEf, cifra: cifraEf });
             setIndice(idx);
+            /* a partir daqui este formulário é o próprio registro arquivado */
+            setForm((f) => ({ ...f, sig: sigEf, cifra: cifraEf, sigOrigem: f.id }));
             if (pasta && imagem && (await garantirPermissao(pasta))) {
                 await gravarNaPasta(pasta, arquivoPdf, pdfDoForm());
                 setAviso(`${form.id} arquivado e salvo em "${pasta.name}".`);
@@ -18803,7 +18830,8 @@ function App() {
             setAviso("Não foi possível gravar o PDF.");
         }
     };
-    const codigoAtual = codigoDaAssinatura(sig ? hexParaBytes(sig) : null);
+    /* Parecer negativo não tem código de validação: nem na imagem, nem na mensagem */
+    const codigoAtual = negativo ? "" : codigoDaAssinatura(sigEf ? hexParaBytes(sigEf) : null);
     /* Mensagem que acompanha o certificado */
     const textoEnvio = () => {
         const v = VEREDITOS[form.veredito] || VEREDITOS.autentico;
@@ -18854,7 +18882,8 @@ function App() {
                 if (!c)
                     continue;
                 const cs = c.sig || (chave ? bytesParaHex(await assinar(chave, msgCodigo(c.id))) : "");
-                const jpg = await gerarImagem({ ...c, sig: cs }, cache);
+                const cf = c.cifra || ((c.versao || 1) >= 2 && chave ? bytesParaHex(await assinar(chave, msgCifra(c.id))) : "");
+                const jpg = await gerarImagem({ ...c, sig: cs, cifra: cf }, cache);
                 const pdf = montarPdf(jpg, IMG_W, IMG_H, {
                     titulo: `Certificado de autenticidade ${c.id}`,
                     assunto: `${c.marca || ""} ${c.modelo || ""}`.trim(),
@@ -18901,6 +18930,7 @@ function App() {
             ...VAZIO,
             ...c,
             id: novoId(),
+            versao: VERSAO_CERT, sig: "", cifra: "", sigOrigem: "",
             anterior: c.id,
             titular: "",
             emissao: hoje(),
@@ -18915,6 +18945,7 @@ function App() {
         setForm((f) => ({
             ...f,
             id: novoId(),
+            versao: VERSAO_CERT, sig: "", cifra: "", sigOrigem: "",
             titular: "",
             fotos: [],
             observacoes: "",
@@ -18974,7 +19005,8 @@ function App() {
     const abrir = async (id) => {
         const c = await lerCert(id);
         if (c) {
-            setForm({ ...VAZIO, ...c });
+            /* registros sem "versao" são da versão 1: redesenhados como foram emitidos */
+            setForm({ ...VAZIO, versao: 1, ...c, sigOrigem: c.id });
             setAba("emitir");
         }
     };
@@ -19015,8 +19047,13 @@ function App() {
             return;
         }
         const codInformado = normalizarNome(codigoConsulta);
-        const codEsperado = normalizarNome(codigoDaAssinatura(await assinar(chave, msgCodigo(numero))));
-        const codigo = !codInformado ? "vazio" : codInformado === codEsperado ? "ok" : "erro";
+        /* Parecer negativo não tem código de validação: nenhum código vale para ele */
+        const negativoReg = !!registro && registro.veredito === "inautentico";
+        const sigRegistro = registro && registro.sig ? hexParaBytes(registro.sig) : null;
+        const codEsperado = normalizarNome(codigoDaAssinatura(sigRegistro || (await assinar(chave, msgCodigo(numero)))));
+        const codigo = negativoReg
+            ? (codInformado ? "semCodigo" : "vazio")
+            : !codInformado ? "vazio" : codInformado === codEsperado ? "ok" : "erro";
         /* Titular: só dá para conferir contra o arquivo quando o registro existe aqui */
         const titular = !titularConsulta.trim()
             ? "vazio"
@@ -19031,7 +19068,9 @@ function App() {
             cadeia: registro && registro.anterior ? registro.anterior : "",
             codigo,
             titular,
-            veredito: codigo === "erro" || titular === "erro"
+            veredito: negativoReg
+                ? "negativo"
+                : codigo === "erro" || titular === "erro"
                 ? "erro"
                 : codigo === "ok" && titular === "ok"
                     ? "titularidade"
@@ -19114,11 +19153,12 @@ function App() {
                     React.createElement(Campo, { label: "Identifica\u00E7\u00E3o do certificado" },
                         React.createElement("div", { className: "flex items-center gap-3" },
                             React.createElement(Entrada, { value: form.id, onChange: set("id"), style: { fontFamily: MONO, fontSize: 13 } }),
-                            React.createElement("button", { onClick: () => setForm((f) => ({ ...f, id: novoId() })), style: {
+                            React.createElement("button", { onClick: () => setForm((f) => ({ ...f, id: novoId(), versao: VERSAO_CERT })), style: {
                                     fontSize: 9.5, letterSpacing: ".16em", textTransform: "uppercase",
                                     color: MUTED, background: "none", border: `1px solid ${HAIR}`,
                                     padding: "7px 10px", cursor: "pointer", whiteSpace: "nowrap",
-                                } }, "Gerar"))),
+                                } }, "Gerar")),
+                        idRepetido && (React.createElement("div", { style: { fontSize: 11, color: OXBLOOD, marginTop: 6, lineHeight: 1.6 } }, "J\u00E1 existe um certificado com este n\u00FAmero no arquivo. Toque em Gerar para criar um novo."))),
                     React.createElement(Campo, { label: "Link do QR \u2014 p\u00E1gina de confer\u00EAncia", dica: "Vai impresso como QR no certificado. Deixe em branco para n\u00E3o imprimir." },
                         React.createElement(Entrada, { value: form.link, onChange: set("link"), placeholder: "https://legitt.br/c/LGT-2026-XXXXXX", style: { fontFamily: MONO, fontSize: 13 } }),
                         (form.link || "").trim() && !qrCabe(form.link.trim()) && (React.createElement("div", { style: { fontSize: 11, color: OXBLOOD, marginTop: 6, lineHeight: 1.6 } }, "Link longo demais para o QR. Encurte para at\u00E9 213 caracteres."))),
@@ -19284,7 +19324,7 @@ function App() {
                     React.createElement("div", { className: "flex flex-wrap gap-3 mt-4", style: { maxWidth: 560 } },
                         React.createElement(Botao, { variante: "linha", onClick: abrirWhatsApp }, "Enviar no WhatsApp"),
                         React.createElement(Botao, { variante: "linha", onClick: copiarMensagem }, "Copiar mensagem"),
-                        React.createElement(Botao, { variante: "linha", onClick: copiarCodigo }, "Copiar c\u00F3digo"),
+                        !negativo && React.createElement(Botao, { variante: "linha", onClick: copiarCodigo }, "Copiar c\u00F3digo"),
                         React.createElement(Botao, { variante: "linha", onClick: duplicar }, "Duplicar pe\u00E7a")),
                     React.createElement("div", { style: { fontSize: 11, color: MUTED, marginTop: 12, maxWidth: 560, lineHeight: 1.6 } },
                         "O arquivo ",
@@ -19361,6 +19401,8 @@ function App() {
                                 cursor: "pointer",
                             } }, "Transferir"),
                         React.createElement("button", { onClick: async () => {
+                                if (!window.confirm(`Excluir o certificado ${c.id} do arquivo?\n\nIsso não pode ser desfeito.`))
+                                    return;
                                 setIndice(await apagarCert(c.id));
                                 setAviso(`Certificado ${c.id} removido do arquivo.`);
                             }, style: {
@@ -19389,7 +19431,7 @@ function App() {
                     prova && (React.createElement("div", { style: { marginTop: 26 } },
                         React.createElement("div", { style: {
                                 padding: "18px 20px",
-                                background: prova.veredito === "erro"
+                                background: prova.veredito === "erro" || prova.veredito === "negativo"
                                     ? OXBLOOD
                                     : prova.veredito === "titularidade"
                                         ? VERDE
@@ -19400,14 +19442,18 @@ function App() {
                             } },
                             React.createElement(Rotulo, null,
                                 React.createElement("span", { style: { color: "rgba(255,255,255,.75)" } }, prova.numero)),
-                            React.createElement("div", { style: { fontSize: 22, marginTop: 6, lineHeight: 1.35 } }, prova.veredito === "erro"
+                            React.createElement("div", { style: { fontSize: 22, marginTop: 6, lineHeight: 1.35 } }, prova.veredito === "negativo"
+                                ? "Parecer: não autêntico"
+                                : prova.veredito === "erro"
                                 ? "Não confere"
                                 : prova.veredito === "titularidade"
                                     ? "Certificado confirmado"
                                     : prova.veredito === "documento"
                                         ? "Documento autêntico"
                                         : "Conferência incompleta"),
-                            React.createElement("div", { style: { fontSize: 12, marginTop: 8, opacity: 0.85, lineHeight: 1.6 } }, prova.veredito === "erro"
+                            React.createElement("div", { style: { fontSize: 12, marginTop: 8, opacity: 0.85, lineHeight: 1.6 } }, prova.veredito === "negativo"
+                                ? "Este número pertence a um certificado de peça NÃO autêntica. Ele não tem código de validação: nenhum código apresentado para ele vale."
+                                : prova.veredito === "erro"
                                 ? "Algum dado não bate com o que a chave da Legitt produz. Confira a digitação antes de concluir que é falso."
                                 : prova.veredito === "titularidade"
                                     ? "O código confere e o titular bate com o registro. Prova completa."
@@ -19421,7 +19467,8 @@ function App() {
                             ["Registro no arquivo", prova.registro === "ok" ? "ok" : "ausente",
                                 prova.registro === "ok" ? "Localizado neste aparelho" : "Não está neste aparelho — a conferência abaixo independe disso"],
                             ["Código de validação", prova.codigo,
-                                { ok: "Confere com a chave da Legitt", erro: "Não corresponde a este número", vazio: "Não informado" }[prova.codigo]],
+                                { ok: "Confere com a chave da Legitt", erro: "Não corresponde a este número", vazio: "Não informado",
+                                    semCodigo: "Certificado não autêntico não tem código de validação" }[prova.codigo]],
                             ["Titular", prova.titular,
                                 {
                                     ok: "Bate com o registro arquivado",
@@ -19435,8 +19482,8 @@ function App() {
                             } },
                             React.createElement("span", { style: {
                                     fontFamily: MONO, fontSize: 15, lineHeight: 1.25, width: 16,
-                                    color: estado === "ok" ? VERDE : estado === "erro" ? OXBLOOD : MUTED,
-                                } }, estado === "ok" ? "✓" : estado === "erro" ? "✕" : "·"),
+                                    color: estado === "ok" ? VERDE : estado === "erro" || estado === "semCodigo" ? OXBLOOD : MUTED,
+                                } }, estado === "ok" ? "✓" : estado === "erro" || estado === "semCodigo" ? "✕" : "·"),
                             React.createElement("div", { style: { flex: 1 } },
                                 React.createElement("div", { style: { fontSize: 12.5, color: INK } }, rotulo),
                                 React.createElement("div", { style: { fontSize: 11.5, color: MUTED, marginTop: 2, lineHeight: 1.55 } }, texto)))))))),
