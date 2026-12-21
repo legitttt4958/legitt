@@ -17536,8 +17536,34 @@ const juntarBytes = (lista) => {
 };
 const semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const escaparPdf = (s) => semAcento(s).replace(/([\\()])/g, "\\$1");
+/* Lê largura, altura e número de cores direto do cabeçalho do JPEG */
+function dimensoesJpeg(b) {
+    let i = 2;
+    while (i + 9 < b.length) {
+        if (b[i] !== 0xff) {
+            i++;
+            continue;
+        }
+        const m = b[i + 1];
+        if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc)
+            return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8], cores: b[i + 9] };
+        if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) {
+            i += 2;
+            continue;
+        }
+        i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+    }
+    return null;
+}
 function montarPdf(jpegDataUrl, larguraPx, alturaPx, meta = {}) {
     const jpeg = base64ParaBytes(jpegDataUrl.split(",")[1]);
+    /* O PDF precisa declarar o tamanho REAL da imagem; senão alguns leitores embaralham */
+    const dim = dimensoesJpeg(jpeg);
+    if (dim) {
+        larguraPx = dim.w;
+        alturaPx = dim.h;
+    }
+    const espacoCor = dim && dim.cores === 1 ? "/DeviceGray" : "/DeviceRGB";
     const PW = 595.28;
     const PH = Number(((PW * alturaPx) / larguraPx).toFixed(2));
     const partes = [];
@@ -17565,7 +17591,7 @@ function montarPdf(jpegDataUrl, larguraPx, alturaPx, meta = {}) {
     obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] ` +
         `/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
     obj(4, `<< /Type /XObject /Subtype /Image /Width ${larguraPx} /Height ${alturaPx} ` +
-        `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>`, jpeg);
+        `/ColorSpace ${espacoCor} /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>`, jpeg);
     obj(5, `<< /Length ${conteudo.length} >>`, conteudo);
     obj(6, `<< /Title (${escaparPdf(meta.titulo)}) /Author (Legitt) ` +
         `/Subject (${escaparPdf(meta.assunto)}) /Creator (Legitt) /Producer (Legitt) >>`);
