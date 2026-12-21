@@ -17666,6 +17666,47 @@ function baixar(dados, nome, tipo) {
 }
 /* Armazenamento persistente */
 const IDX = "legitt:indice";
+/* rascunho do certificado em preenchimento e últimos responsáveis usados */
+const RASCUNHO = "legitt:rascunho";
+const PREF = "legitt:pref";
+const temConteudo = (f) => !!(f && (String(f.marca || "").trim() || String(f.modelo || "").trim() ||
+    String(f.titular || "").trim() || String(f.observacoes || "").trim() || (f.fotos || []).length));
+async function lerRascunho() {
+    try {
+        const r = await window.storage.get(RASCUNHO);
+        return r && r.value ? JSON.parse(r.value) : null;
+    }
+    catch {
+        return null;
+    }
+}
+async function gravarRascunho(f) {
+    try {
+        await window.storage.set(RASCUNHO, JSON.stringify(f));
+    }
+    catch { }
+}
+async function apagarRascunho() {
+    try {
+        await window.storage.delete(RASCUNHO);
+    }
+    catch { }
+}
+async function lerPref() {
+    try {
+        const r = await window.storage.get(PREF);
+        return r && r.value ? JSON.parse(r.value) : {};
+    }
+    catch {
+        return {};
+    }
+}
+async function gravarPref(p) {
+    try {
+        await window.storage.set(PREF, JSON.stringify(p));
+    }
+    catch { }
+}
 const chave = (id) => `legitt:cert:${id}`;
 async function lerIndice() {
     try {
@@ -18935,65 +18976,85 @@ async function gerarImagem(c, cache) {
    Peças de interface
    ========================================================================== */
 const Rotulo = ({ children }) => (React.createElement("span", { style: {
-        fontFamily: GEO, fontSize: 9.5, letterSpacing: "0.22em",
+        fontFamily: GEO, fontSize: 10.5, letterSpacing: "0.18em",
         textTransform: "uppercase", color: MUTED,
     } }, children));
-/* Seção recolhível — o formulário é longo, e nem toda etapa interessa o tempo todo */
-function Secao({ titulo, resumo, aberta, onToggle, alerta, children }) {
-    return (React.createElement("div", { style: { borderTop: `1px solid ${HAIR}` } },
-        React.createElement("button", { onClick: onToggle, style: {
-                width: "100%", display: "flex", alignItems: "center", gap: 12,
-                padding: "17px 0", background: "none", border: "none", cursor: "pointer",
-                textAlign: "left", fontFamily: GEO,
+/* Passo do formulário: numerado, recolhível, com "Continuar" para o próximo */
+function Secao({ id, numero, titulo, resumo, aberta, onToggle, alerta, proximo, rotuloProximo, children }) {
+    return (React.createElement("div", { id: id ? `passo-${id}` : undefined, style: { borderTop: `1px solid ${HAIR}`, scrollMarginTop: 90 } },
+        React.createElement("button", { onClick: onToggle, "aria-expanded": !!aberta, style: {
+                width: "100%", display: "flex", alignItems: "center", gap: 14,
+                padding: "18px 0", background: "none", border: "none", cursor: "pointer",
+                textAlign: "left", fontFamily: GEO, color: INK,
             } },
             React.createElement("span", { style: {
-                    width: 7, height: 7, borderRadius: "50%", flex: "none",
-                    background: alerta ? INK : "transparent",
-                    border: `1px solid ${alerta ? INK : HAIR}`,
-                } }),
-            React.createElement("span", { style: { flex: 1 } },
-                React.createElement("span", { style: { fontSize: 13.5, color: INK, letterSpacing: "-.01em" } }, titulo),
+                    width: 28, height: 28, borderRadius: "50%", flex: "none",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: 12.5, fontFamily: MONO,
+                    background: aberta ? INK : alerta ? "rgba(13,13,12,.07)" : "transparent",
+                    color: aberta ? "#fff" : alerta ? INK : MUTED,
+                    border: `1px solid ${aberta ? INK : alerta ? "transparent" : HAIR}`,
+                } }, numero ? (alerta && !aberta ? "\u2713" : numero) : "\u00B7"),
+            React.createElement("span", { style: { flex: 1, minWidth: 0 } },
+                React.createElement("span", { style: { fontSize: 16, letterSpacing: "-.01em" } }, titulo),
                 !aberta && resumo ? (React.createElement("span", { style: {
-                        display: "block", fontSize: 11.5, color: MUTED, marginTop: 3,
+                        display: "block", fontSize: 13, color: MUTED, marginTop: 3,
                         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                     } }, resumo)) : null),
             React.createElement("span", { style: {
-                    fontSize: 16, color: MUTED, lineHeight: 1, flex: "none",
-                    transform: aberta ? "rotate(45deg)" : "none", transition: "transform .18s",
-                } }, "+")),
-        aberta && React.createElement("div", { style: { paddingBottom: 20 } }, children)));
+                    fontSize: 18, color: MUTED, lineHeight: 1, flex: "none",
+                    transform: aberta ? "rotate(180deg)" : "none", transition: "transform .2s",
+                } }, "\u2304")),
+        aberta && (React.createElement("div", { className: "lg-secao-enter", style: { paddingBottom: 22 } },
+            children,
+            proximo && (React.createElement("button", { type: "button", onClick: proximo, style: {
+                    width: "100%", marginTop: 8, padding: "14px 18px", minHeight: 48,
+                    fontFamily: GEO, fontSize: 14, color: INK, cursor: "pointer",
+                    background: "rgba(13,13,12,.05)", border: "none", borderRadius: 10,
+                    display: "flex", justifyContent: "space-between", alignItems: "center",
+                } },
+                React.createElement("span", null, rotuloProximo || "Continuar"),
+                React.createElement("span", { "aria-hidden": true }, "\u2192")))))));
 }
 function Campo({ label, children, dica }) {
     return (React.createElement("label", { className: "block mb-4" },
         React.createElement("span", { className: "block mb-2" },
             React.createElement(Rotulo, null, label)),
         children,
-        dica && (React.createElement("span", { className: "block mt-1", style: { fontFamily: GEO, fontSize: 11, color: MUTED } }, dica))));
+        dica && (React.createElement("span", { className: "block mt-1", style: { fontFamily: GEO, fontSize: 12, color: MUTED, lineHeight: 1.5 } }, dica))));
 }
+/* 16px: abaixo disso o iPhone dá zoom sozinho ao tocar no campo */
 const inputStyle = {
-    fontFamily: GEO, fontSize: 14, color: INK, background: "transparent",
+    fontFamily: GEO, fontSize: 16, color: INK, background: "transparent",
     border: "none", borderBottom: `1px solid ${HAIR}`, borderRadius: 0,
-    padding: "6px 0", width: "100%", outline: "none",
+    padding: "9px 0", width: "100%", outline: "none",
 };
 const Entrada = (props) => (React.createElement("input", { ...props, style: { ...inputStyle, ...(props.style || {}) }, onFocus: (e) => (e.target.style.borderBottomColor = INK), onBlur: (e) => (e.target.style.borderBottomColor = HAIR) }));
 const Area = (props) => (React.createElement("textarea", { ...props, rows: props.rows || 3, style: { ...inputStyle, resize: "vertical", ...(props.style || {}) }, onFocus: (e) => (e.target.style.borderBottomColor = INK), onBlur: (e) => (e.target.style.borderBottomColor = HAIR) }));
 function Opcoes({ lista, ativo, onEscolher, multi }) {
     const marcado = (o) => (multi ? (ativo || []).includes(o) : ativo === o);
-    return (React.createElement("div", { className: "flex flex-wrap gap-1 mt-2" }, lista.map((o) => {
+    return (React.createElement("div", { className: "flex flex-wrap gap-2 mt-3" }, lista.map((o) => {
         const on = marcado(o);
-        return (React.createElement("button", { key: o, onClick: () => onEscolher(o), style: {
-                fontFamily: GEO, fontSize: 10.5, lineHeight: 1.2, padding: "5px 9px",
-                cursor: "pointer", background: on ? INK : "transparent",
-                color: on ? "#fff" : MUTED, border: `1px solid ${on ? INK : HAIR}`, borderRadius: 0,
+        return (React.createElement("button", { key: o, type: "button", onClick: () => onEscolher(o), "aria-pressed": on, style: {
+                fontFamily: GEO, fontSize: 13, lineHeight: 1.2, padding: "8px 14px", minHeight: 36,
+                cursor: "pointer", background: on ? INK : PAPER,
+                color: on ? "#fff" : "#4A4A45", border: `1px solid ${on ? INK : HAIR}`, borderRadius: 999,
             } }, o));
     })));
 }
-function Botao({ children, onClick, variante = "solido", disabled, href, download }) {
+/* botão pequeno em forma de pílula */
+const pilula = (on) => ({
+    fontFamily: GEO, fontSize: 12.5, lineHeight: 1.2, padding: "8px 14px", minHeight: 36,
+    cursor: "pointer", background: on ? INK : PAPER, color: on ? "#fff" : "#4A4A45",
+    border: `1px solid ${on ? INK : HAIR}`, borderRadius: 999, whiteSpace: "nowrap",
+});
+function Botao({ children, onClick, variante = "solido", disabled, href, download, largo }) {
     const base = {
-        fontFamily: GEO, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase",
-        padding: "12px 22px", cursor: disabled ? "not-allowed" : "pointer",
-        opacity: disabled ? 0.4 : 1, borderRadius: 0, display: "inline-block",
-        textDecoration: "none", textAlign: "center",
+        fontFamily: GEO, fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase",
+        padding: "14px 22px", minHeight: 48, cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.4 : 1, borderRadius: 10, display: "inline-flex",
+        alignItems: "center", justifyContent: "center",
+        textDecoration: "none", textAlign: "center", width: largo ? "100%" : undefined,
     };
     const estilos = {
         solido: { ...base, background: INK, color: "#fff", border: `1px solid ${INK}` },
@@ -19085,9 +19146,20 @@ function App() {
     const [chave, setChave] = useState("");
     const [sig, setSig] = useState("");
     const [cifraNova, setCifraNova] = useState("");
-    const [secoes, setSecoes] = useState({
-        item: true, fotos: false, parecer: true, resp: false, pasta: false,
-    });
+    /* passo aberto no formulário (um por vez): peca, fotos, parecer, resp, pasta */
+    const [passo, setPasso] = useState("peca");
+    const irPara = (k) => {
+        setPasso(k);
+        /* no celular, leva a tela até o passo que abriu */
+        setTimeout(() => {
+            const el = document.getElementById(k === "previa" ? "lg-previa" : `passo-${k}`);
+            if (el && (window.innerWidth <= 980 || el.getBoundingClientRect().top < 0))
+                el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 30);
+    };
+    const [todasMarcas, setTodasMarcas] = useState(false);
+    const [busca, setBusca] = useState("");
+    const rascunhoPronto = useRef(false);
     const [indice, setIndice] = useState([]);
     const [carregando, setCarregando] = useState(true);
     /* sincronização: ativo, estado ("ok" | "rodando" | "offline" | "erro"), ultima, erro, pendentes */
@@ -19146,6 +19218,21 @@ function App() {
         (async () => {
             const idx = await lerIndice();
             setIndice(idx);
+            /* rascunho: o certificado que estava sendo preenchido quando o app fechou */
+            try {
+                const r = await lerRascunho();
+                if (r && temConteudo(r) && !idx.some((c) => c.id === r.id)) {
+                    setForm({ ...VAZIO, ...r });
+                    setAviso("Rascunho recuperado: continue de onde parou.");
+                }
+                else {
+                    const p = await lerPref();
+                    if (p.autenticador || p.colaborador)
+                        setForm((f) => ({ ...f, autenticador: p.autenticador || "", colaborador: p.colaborador || "" }));
+                }
+            }
+            catch { }
+            rascunhoPronto.current = true;
             try {
                 let { principal, todas } = await lerChaves();
                 if (!principal)
@@ -19221,6 +19308,22 @@ function App() {
         return () => { vivo = false; clearTimeout(t); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [chaveDesenho]);
+    /* guarda o rascunho sozinho, um instante depois de cada mudança */
+    useEffect(() => {
+        if (!rascunhoPronto.current)
+            return;
+        const t = setTimeout(() => {
+            if (doArquivo || importado || !temConteudo(form))
+                apagarRascunho();
+            else
+                gravarRascunho(form);
+        }, 800);
+        return () => clearTimeout(t);
+    }, [form, doArquivo, importado]);
+    useEffect(() => {
+        if (rascunhoPronto.current && !importado)
+            gravarPref({ autenticador: form.autenticador, colaborador: form.colaborador });
+    }, [form.autenticador, form.colaborador]);
     useEffect(() => {
         if (aviso) {
             const t = setTimeout(() => setAviso(null), 4000);
@@ -19250,7 +19353,7 @@ function App() {
         if (falta) {
             /* abre a seção onde o campo está, senão o aviso fica órfão */
             if (!auto) {
-                setSecoes((v) => ({ ...v, [form.marca.trim() ? "resp" : "item"]: true }));
+                irPara(form.marca.trim() ? "resp" : "peca");
                 setAviso(`Informe ${falta}.`);
             }
             return `Atenção: falta ${falta}. O certificado não foi para o arquivo.`;
@@ -19461,6 +19564,7 @@ function App() {
     };
     /* ---- Transferência: a peça foi revendida, o novo dono recebe o seu ---- */
     const transferir = (c) => {
+        setPasso("peca");
         setForm({
             ...VAZIO,
             ...c,
@@ -19477,6 +19581,7 @@ function App() {
     };
     /* ---- Duplicar: mesma peça, número novo ---- */
     const duplicar = () => {
+        setPasso("peca");
         setForm((f) => ({
             ...f,
             id: novoId(),
@@ -19524,6 +19629,23 @@ function App() {
             ["Neste mês", indice.filter((c) => (c.emissao || "").startsWith(mes)).length],
         ];
     }, [indice]);
+    /* marcas para tocar: as mais usadas primeiro; ao digitar, filtra */
+    const marcas = useMemo(() => {
+        const cont = {};
+        indice.forEach((c) => { if (c.marca) cont[c.marca] = (cont[c.marca] || 0) + 1; });
+        const todas = [...new Set([...Object.keys(cont).sort((a, b) => cont[b] - cont[a]), ...Object.keys(PRESETS)])];
+        const q = semAcento(form.marca).toLowerCase().trim();
+        if (q)
+            return { lista: todas.filter((m) => semAcento(m).toLowerCase().includes(q)).slice(0, 12), total: todas.length, busca: true };
+        return { lista: todasMarcas ? todas : todas.slice(0, 10), total: todas.length, busca: false };
+    }, [indice, form.marca, todasMarcas]);
+    /* arquivo filtrado pela busca (número, marca, modelo ou titular) */
+    const indiceVisivel = useMemo(() => {
+        const q = semAcento(busca).toLowerCase().trim();
+        if (!q)
+            return indice;
+        return indice.filter((c) => semAcento([c.id, c.marca, c.modelo, c.categoria, c.titular].join(" ")).toLowerCase().includes(q));
+    }, [indice, busca]);
     /* titulares já usados, para não redigitar */
     const titularesAnteriores = useMemo(() => {
         const s = new Set();
@@ -19533,8 +19655,9 @@ function App() {
     const novo = () => {
         setForm({
             ...VAZIO, id: novoId(), emissao: hoje(), validade: addMeses(hoje(), 6),
-            autenticador: form.autenticador,
+            autenticador: form.autenticador, colaborador: form.colaborador,
         });
+        setPasso("peca");
         setAba("emitir");
     };
     const abrir = async (id) => {
@@ -19542,6 +19665,7 @@ function App() {
         if (c) {
             /* registros sem "versao" são da versão 1: redesenhados como foram emitidos */
             setForm({ ...VAZIO, versao: 1, ...c, sigOrigem: c.id });
+            setPasso("peca");
             setAba("emitir");
         }
     };
@@ -19791,6 +19915,20 @@ function App() {
         .lg-cola { position: sticky; top: 92px; }
         @media (max-width: 980px) { .lg-cola { position: static; } }
         .lg-secao-enter { animation: lgFade .18s ease both; }
+        .lg-cartao { background: ${PAPER}; border: 1px solid ${HAIR}; border-radius: 16px; }
+        .lg-barra { display: none; }
+        @media (max-width: 980px) {
+          .lg-barra { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; gap: 10px;
+            padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: rgba(250,249,246,.94);
+            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 1px solid ${HAIR}; }
+          .lg-barra > * { flex: 1; letter-spacing: .08em !important; padding-left: 10px !important; padding-right: 10px !important; white-space: nowrap; }
+          .lg-com-barra { padding-bottom: 96px; }
+        }
+        .lg-aviso { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 40;
+          max-width: min(520px, calc(100vw - 32px)); animation: lgSobe .22s ease both; }
+        @media (max-width: 980px) { .lg-aviso { bottom: calc(86px + env(safe-area-inset-bottom)); } }
+        @keyframes lgSobe { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+        input[type=search]::-webkit-search-cancel-button { cursor: pointer; }
         @keyframes lgFade { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
       `),
         React.createElement("div", { style: { borderBottom: `1px solid ${HAIR}`, background: PAPER, position: "sticky", top: 0, zIndex: 20 } },
@@ -19807,37 +19945,30 @@ function App() {
                     } },
                     React.createElement("span", { style: { width: 6, height: 6, borderRadius: "50%", background: sync.estado === "erro" ? OXBLOOD : sync.estado === "offline" ? "#8A6D1F" : VERDE } }),
                     sync.estado === "rodando" ? "sincronizando" : sync.estado === "offline" ? "sem internet" : sync.estado === "erro" ? "erro na sincroniza\u00E7\u00E3o" : "sincronizado")), abas.map(([k, l]) => (React.createElement("button", { key: k, className: "lg-tab", onClick: () => setAba(k), style: {
-                        fontSize: 10.5, letterSpacing: "0.2em", textTransform: "uppercase",
-                        color: aba === k ? INK : MUTED, paddingBottom: 4, background: "none",
+                        fontSize: 12, letterSpacing: "0.16em", textTransform: "uppercase",
+                        color: aba === k ? INK : MUTED, padding: "8px 0 5px", background: "none",
                         border: "none", borderBottom: `1px solid ${aba === k ? INK : "transparent"}`,
                         cursor: "pointer",
                     } }, l)))))),
-        aviso && (React.createElement("div", { style: {
-                background: INK, color: "#fff", fontSize: 11, letterSpacing: ".14em",
-                textTransform: "uppercase", textAlign: "center", padding: "10px 16px",
+        aviso && (React.createElement("div", { key: aviso, role: "status", className: "lg-aviso", onClick: () => setAviso(null), style: {
+                background: INK, color: "#fff", fontSize: 14, lineHeight: 1.45, textAlign: "center",
+                padding: "13px 20px", borderRadius: 14, boxShadow: "0 10px 30px rgba(13,13,12,.22)", cursor: "pointer",
             } }, aviso)),
-        React.createElement("div", { className: "mx-auto px-6 py-8", style: { maxWidth: 1360 } },
+        React.createElement("div", { className: `mx-auto px-6 py-8${aba === "emitir" ? " lg-com-barra" : ""}`, style: { maxWidth: 1360 } },
             aba === "emitir" && (React.createElement("div", { className: "lg-split" },
-                React.createElement("div", { style: { background: PAPER, border: `1px solid ${HAIR}`, padding: 26 } },
-                    React.createElement("div", { className: "flex items-baseline justify-between mb-6" },
-                        React.createElement("h2", { style: { fontSize: 18, letterSpacing: "-.01em" } }, "Novo certificado"),
-                        React.createElement("button", { onClick: novo, style: {
-                                fontSize: 9.5, letterSpacing: ".2em", textTransform: "uppercase",
-                                color: MUTED, background: "none", border: "none", cursor: "pointer",
-                            } }, "Limpar")),
+                React.createElement("div", { className: "lg-cartao", style: { padding: "24px 24px 18px" } },
+                    React.createElement("div", { className: "flex items-center justify-between mb-5" },
+                        React.createElement("h2", { style: { fontSize: 20, letterSpacing: "-.01em" } }, doArquivo ? "Certificado do arquivo" : "Novo certificado"),
+                        React.createElement("button", { onClick: novo, style: pilula(false) }, "Limpar")),
                     importado && (React.createElement("div", { style: { border: `1px solid ${INK}`, background: "rgba(13,13,12,.04)", padding: "14px 16px", marginBottom: 20, fontSize: 12.5, lineHeight: 1.6 } },
                         React.createElement(Rotulo, null, "Certificado antigo importado"),
                         React.createElement("div", { style: { marginTop: 8 } }, "Emitido antes do arquivo autom\u00E1tico. A imagem \u00E9 a original, enviada ao cliente, e n\u00E3o muda se voc\u00EA editar os campos. C\u00F3digo impresso: ",
                             React.createElement("span", { style: { fontFamily: MONO } }, form.codigo || "\u2014"), "."))),
                     React.createElement(Campo, { label: "Identifica\u00E7\u00E3o do certificado" },
                         React.createElement("div", { className: "flex items-center gap-3" },
-                            React.createElement(Entrada, { value: form.id, onChange: set("id"), readOnly: importado, style: { fontFamily: MONO, fontSize: 13 } }),
-                            !importado && React.createElement("button", { onClick: () => setForm((f) => ({ ...f, id: novoId(), versao: VERSAO_CERT })), style: {
-                                    fontSize: 9.5, letterSpacing: ".16em", textTransform: "uppercase",
-                                    color: MUTED, background: "none", border: `1px solid ${HAIR}`,
-                                    padding: "7px 10px", cursor: "pointer", whiteSpace: "nowrap",
-                                } }, "Gerar")),
-                        idRepetido && (React.createElement("div", { style: { fontSize: 11, color: OXBLOOD, marginTop: 6, lineHeight: 1.6 } }, "J\u00E1 existe um certificado com este n\u00FAmero no arquivo. Toque em Gerar para criar um novo."))),
+                            React.createElement(Entrada, { value: form.id, onChange: set("id"), readOnly: importado, style: { fontFamily: MONO, fontSize: 16 } }),
+                            !importado && React.createElement("button", { onClick: () => setForm((f) => ({ ...f, id: novoId(), versao: VERSAO_CERT })), style: pilula(false) }, "Gerar")),
+                        idRepetido && (React.createElement("div", { style: { fontSize: 12.5, color: OXBLOOD, marginTop: 6, lineHeight: 1.6 } }, "J\u00E1 existe um certificado com este n\u00FAmero no arquivo. Toque em Gerar para criar um novo."))),
                     form.anterior && (React.createElement("div", { style: {
                             border: `1px solid ${INK}`, background: "rgba(13,13,12,.04)",
                             padding: "14px 16px", marginBottom: 20,
@@ -19853,10 +19984,11 @@ function App() {
                                 background: "none", border: `1px solid ${HAIR}`, padding: "6px 10px",
                                 cursor: "pointer", color: MUTED, fontFamily: GEO, marginTop: 12,
                             } }, "Cancelar transfer\u00EAncia"))),
-                    React.createElement(Secao, { titulo: "Item", resumo: [form.marca, form.modelo, form.categoria].filter(Boolean).join(" · ") || "Marca, modelo e categoria", alerta: !!(form.marca || form.modelo), aberta: secoes.item, onToggle: () => setSecoes((v) => ({ ...v, item: !v.item })) },
-                        React.createElement(Campo, { label: "Marca", dica: "Os atalhos preenchem categoria, material e pontos de praxe" },
-                            React.createElement(Entrada, { value: form.marca, onChange: set("marca"), placeholder: "Nike" }),
-                            React.createElement(Opcoes, { lista: Object.keys(PRESETS), ativo: form.marca, onEscolher: aplicarPreset })),
+                    React.createElement(Secao, { id: "peca", numero: 1, titulo: "Pe\u00E7a", resumo: [form.marca, form.modelo, form.categoria, form.titular].filter(Boolean).join(" · ") || "Marca, modelo, categoria e titular", alerta: !!form.marca.trim(), aberta: passo === "peca", onToggle: () => setPasso((p) => (p === "peca" ? "" : "peca")), proximo: () => irPara("fotos") },
+                        React.createElement(Campo, { label: "Marca", dica: marcas.busca ? (marcas.lista.length ? "Toque na marca para preencher categoria, material e pontos de praxe" : "Marca nova: siga digitando normalmente") : "Digite para buscar. As mais usadas aparecem primeiro" },
+                            React.createElement(Entrada, { value: form.marca, onChange: set("marca"), placeholder: "Buscar ou digitar a marca", autoComplete: "off" }),
+                            React.createElement(Opcoes, { lista: marcas.lista, ativo: form.marca, onEscolher: aplicarPreset }),
+                            !marcas.busca && marcas.total > 10 && (React.createElement("button", { type: "button", onClick: () => setTodasMarcas((v) => !v), style: { ...pilula(false), marginTop: 8, borderStyle: "dashed" } }, todasMarcas ? "Mostrar menos" : `Ver todas (${marcas.total})`))),
                         React.createElement(Campo, { label: "Modelo" },
                             React.createElement(Entrada, { value: form.modelo, onChange: set("modelo"), placeholder: "Air Force 1" }),
                             React.createElement(Opcoes, { lista: MODELOS, ativo: form.modelo, onEscolher: (o) => setForm((f) => ({ ...f, modelo: f.modelo === o ? "" : o })) })),
@@ -19871,14 +20003,11 @@ function App() {
                         React.createElement(Campo, { label: "Titular do certificado", dica: "Quem solicitou a an\u00E1lise" },
                             React.createElement(Entrada, { value: form.titular, onChange: set("titular"), list: "lg-titulares" }),
                             React.createElement("datalist", { id: "lg-titulares" }, titularesAnteriores.map((t) => React.createElement("option", { key: t, value: t }))))),
-                    React.createElement(Secao, { titulo: "Fotos", resumo: (form.fotos || []).length ? `${form.fotos.length} imagem${form.fotos.length === 1 ? "" : "ns"}` : "Nenhuma foto adicionada", alerta: !!(form.fotos || []).length, aberta: secoes.fotos, onToggle: () => setSecoes((v) => ({ ...v, fotos: !v.fotos })) },
-                        React.createElement("div", { onDragOver: (e) => e.preventDefault(), onDrop: (e) => { e.preventDefault(); addFotos(e.dataTransfer.files); }, style: { border: `1px dashed ${HAIR}`, padding: 16, textAlign: "center" } },
+                    React.createElement(Secao, { id: "fotos", numero: 2, titulo: "Fotos", resumo: (form.fotos || []).length ? `${form.fotos.length} imagem${form.fotos.length === 1 ? "" : "ns"}` : "Nenhuma foto adicionada", alerta: !!(form.fotos || []).length, aberta: passo === "fotos", onToggle: () => setPasso((p) => (p === "fotos" ? "" : "fotos")), proximo: () => irPara("parecer") },
+                        React.createElement("div", { onDragOver: (e) => e.preventDefault(), onDrop: (e) => { e.preventDefault(); addFotos(e.dataTransfer.files); }, style: { border: `1.5px dashed ${HAIR}`, borderRadius: 14, padding: 20, textAlign: "center" } },
                             React.createElement("input", { id: "fotos", type: "file", accept: "image/png,image/jpeg,image/webp,image/*", multiple: true, style: { display: "none" }, onChange: (e) => { addFotos(e.target.files); e.target.value = ""; } }),
-                            React.createElement("label", { htmlFor: "fotos", style: {
-                                    fontSize: 10.5, letterSpacing: ".18em", textTransform: "uppercase",
-                                    cursor: "pointer", borderBottom: `1px solid ${INK}`, paddingBottom: 2,
-                                } }, "Selecionar fotos"),
-                            React.createElement("div", { style: { fontSize: 11, color: MUTED, marginTop: 10, lineHeight: 1.6 } },
+                            React.createElement("label", { htmlFor: "fotos", style: { ...pilula(true), display: "inline-flex", alignItems: "center", padding: "12px 22px", fontSize: 14 } }, "Selecionar fotos"),
+                            React.createElement("div", { style: { fontSize: 12.5, color: MUTED, marginTop: 12, lineHeight: 1.6 } },
                                 "Arraste v\u00E1rias de uma vez ou selecione em bloco \u2014 no computador, segure Shift ou Ctrl; no celular, toque em cada foto antes de confirmar.",
                                 React.createElement("br", null),
                                 "At\u00E9 8 imagens \u00B7 ",
@@ -19887,12 +20016,12 @@ function App() {
                                 form.fotos.length === 1 ? "" : "s",
                                 ".")),
                         form.fotos.length > 0 && (React.createElement("div", { className: "grid grid-cols-3 gap-2 mt-4" }, form.fotos.map((f, i) => (React.createElement("div", { key: i },
-                            React.createElement("div", { style: { position: "relative", paddingTop: "100%", border: `1px solid ${HAIR}` } },
+                            React.createElement("div", { style: { position: "relative", paddingTop: "100%", border: `1px solid ${HAIR}`, borderRadius: 10, overflow: "hidden" } },
                                 React.createElement("img", { src: f.src, alt: "", style: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" } }),
                                 React.createElement("button", { onClick: () => setForm((s) => ({ ...s, fotos: s.fotos.filter((_, j) => j !== i) })), style: {
                                         position: "absolute", top: 4, right: 4, background: "#fff",
-                                        border: `1px solid ${HAIR}`, width: 20, height: 20, lineHeight: "18px",
-                                        fontSize: 12, cursor: "pointer", padding: 0,
+                                        border: `1px solid ${HAIR}`, width: 30, height: 30, borderRadius: "50%",
+                                        fontSize: 16, lineHeight: "28px", cursor: "pointer", padding: 0,
                                     }, "aria-label": "Remover foto" }, "\u00D7")),
                             React.createElement("input", { value: f.legenda, onChange: (e) => {
                                     const val = e.target.value;
@@ -19900,18 +20029,18 @@ function App() {
                                         ...s,
                                         fotos: s.fotos.map((x, j) => (j === i ? { ...x, legenda: val } : x)),
                                     }));
-                                }, placeholder: "legenda", style: { ...inputStyle, fontFamily: MONO, fontSize: 10, padding: "3px 0" } })))))),
-                        React.createElement("label", { className: "flex items-center gap-2 mt-4", style: { cursor: "pointer" } },
-                            React.createElement("input", { type: "checkbox", checked: form.marcaDagua, onChange: (e) => setForm((f) => ({ ...f, marcaDagua: e.target.checked })), style: { accentColor: INK } }),
-                            React.createElement("span", { style: { fontSize: 12 } }, "Aplicar marca d'\u00E1gua legitt sobre as fotos"))),
-                    React.createElement(Secao, { titulo: "Parecer e an\u00E1lise", resumo: `${(VEREDITOS[form.veredito] || {}).rotulo || ""}${(form.pontos || []).length ? " · " + form.pontos.length + " item(ns)" : ""}`, alerta: true, aberta: secoes.parecer, onToggle: () => setSecoes((v) => ({ ...v, parecer: !v.parecer })) },
+                                }, placeholder: "legenda", style: { ...inputStyle, fontFamily: MONO, fontSize: 16, padding: "5px 0" } })))))),
+                        React.createElement("label", { className: "flex items-center gap-3 mt-4 mb-2", style: { cursor: "pointer", minHeight: 36 } },
+                            React.createElement("input", { type: "checkbox", checked: form.marcaDagua, onChange: (e) => setForm((f) => ({ ...f, marcaDagua: e.target.checked })), style: { accentColor: INK, width: 20, height: 20 } }),
+                            React.createElement("span", { style: { fontSize: 14 } }, "Aplicar marca d'\u00E1gua legitt sobre as fotos"))),
+                    React.createElement(Secao, { id: "parecer", numero: 3, titulo: "Parecer", resumo: `${(VEREDITOS[form.veredito] || {}).rotulo || ""}${(form.pontos || []).length ? " · " + form.pontos.length + " item(ns)" : ""}${form.validade ? " · até " + fmtData(form.validade) : " · permanente"}`, alerta: (form.pontos || []).length > 0, aberta: passo === "parecer", onToggle: () => setPasso((p) => (p === "parecer" ? "" : "parecer")), proximo: () => irPara("resp") },
                         React.createElement(Campo, { label: "Status da autentica\u00E7\u00E3o" },
-                            React.createElement("div", { className: "grid grid-cols-3 gap-2" }, Object.entries(VEREDITOS).map(([k, v]) => (React.createElement("button", { key: k, onClick: () => setForm((f) => f.veredito === k
+                            React.createElement("div", { className: "grid grid-cols-2 gap-2 mt-1" }, Object.entries(VEREDITOS).map(([k, v]) => (React.createElement("button", { key: k, "aria-pressed": form.veredito === k, onClick: () => setForm((f) => f.veredito === k
                                     ? f
                                     /* as listas são diferentes: trocar o parecer zera a seleção */
                                     : { ...f, veredito: k, pontos: [] }), style: {
-                                    fontSize: 10, letterSpacing: ".1em", textTransform: "uppercase",
-                                    padding: "10px 4px", cursor: "pointer",
+                                    fontSize: 13, letterSpacing: ".08em", textTransform: "uppercase", fontFamily: GEO,
+                                    padding: "14px 6px", minHeight: 50, cursor: "pointer", borderRadius: 12,
                                     background: form.veredito === k ? v.cor : "transparent",
                                     color: form.veredito === k ? "#fff" : MUTED,
                                     border: `1px solid ${form.veredito === k ? v.cor : HAIR}`,
@@ -19930,9 +20059,8 @@ function App() {
                                     };
                                 }) }),
                             (form.pontos || []).length > 0 && (React.createElement("button", { onClick: () => setForm((f) => ({ ...f, pontos: [] })), style: {
-                                    fontSize: 9.5, letterSpacing: ".16em", textTransform: "uppercase",
-                                    color: MUTED, background: "none", border: "none",
-                                    padding: "8px 0 0", cursor: "pointer",
+                                    fontSize: 13, color: MUTED, background: "none", border: "none", fontFamily: GEO,
+                                    padding: "10px 0 0", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3,
                                 } }, "Limpar sele\u00E7\u00E3o"))),
                         React.createElement(Campo, { label: "Observa\u00E7\u00E3o do parecer", dica: "Opcional \u2014 o que os pontos acima n\u00E3o cobrem" },
                             React.createElement(Area, { value: form.observacoes, onChange: set("observacoes"), rows: 2, placeholder: "Pe\u00E7a confere com o padr\u00E3o de f\u00E1brica em todos os pontos analisados." })),
@@ -19941,26 +20069,18 @@ function App() {
                                 React.createElement(Entrada, { type: "date", value: form.emissao, onChange: set("emissao") })),
                             React.createElement(Campo, { label: "Validade", dica: "Em branco = permanente" },
                                 React.createElement(Entrada, { type: "date", value: form.validade, onChange: set("validade") }))),
-                        React.createElement("div", { className: "flex gap-2 -mt-2 mb-4" },
-                            [[3, "3 meses"], [6, "6 meses"], [12, "1 ano"]].map(([n, l]) => (React.createElement("button", { key: n, onClick: () => setForm((f) => ({ ...f, validade: addMeses(f.emissao, n) })), style: {
-                                    fontSize: 9.5, letterSpacing: ".12em", textTransform: "uppercase",
-                                    color: MUTED, border: `1px solid ${HAIR}`, background: "none",
-                                    padding: "5px 9px", cursor: "pointer",
-                                } }, l))),
-                            React.createElement("button", { onClick: () => setForm((f) => ({ ...f, validade: "" })), style: {
-                                    fontSize: 9.5, letterSpacing: ".12em", textTransform: "uppercase",
-                                    color: MUTED, border: `1px solid ${HAIR}`, background: "none",
-                                    padding: "5px 9px", cursor: "pointer",
-                                } }, "Permanente"))),
-                    React.createElement(Secao, { titulo: "Respons\u00E1veis e validade", resumo: form.autenticador || "Sem autenticador definido", alerta: !!form.autenticador, aberta: secoes.resp, onToggle: () => setSecoes((v) => ({ ...v, resp: !v.resp })) },
-                        React.createElement("div", { className: "grid grid-cols-2 gap-4" },
+                        React.createElement("div", { className: "flex flex-wrap gap-2 -mt-2 mb-4" },
+                            [[3, "3 meses"], [6, "6 meses"], [12, "1 ano"]].map(([n, l]) => (React.createElement("button", { key: n, onClick: () => setForm((f) => ({ ...f, validade: addMeses(f.emissao, n) })), style: pilula(!!form.validade && form.validade === addMeses(form.emissao, n)) }, l))),
+                            React.createElement("button", { onClick: () => setForm((f) => ({ ...f, validade: "" })), style: pilula(!form.validade) }, "Permanente"))),
+                    React.createElement(Secao, { id: "resp", numero: 4, titulo: "Respons\u00E1veis", resumo: [form.autenticador, form.colaborador].filter(Boolean).join(" e ") || "Sem autenticador definido", alerta: !!form.autenticador.trim(), aberta: passo === "resp", onToggle: () => setPasso((p) => (p === "resp" ? "" : "resp")), proximo: () => irPara("previa"), rotuloProximo: "Pronto: ver o certificado" },
+                        React.createElement("div", { className: "grid grid-cols-1 gap-1" },
                             React.createElement(Campo, { label: "Autenticador" },
                                 React.createElement(Entrada, { value: form.autenticador, onChange: set("autenticador") }),
                                 React.createElement(Opcoes, { lista: RESPONSAVEIS, ativo: form.autenticador, onEscolher: (o) => setForm((f) => ({ ...f, autenticador: f.autenticador === o ? "" : o })) })),
                             React.createElement(Campo, { label: "Colaborador", dica: "Opcional" },
                                 React.createElement(Entrada, { value: form.colaborador, onChange: set("colaborador") }),
                                 React.createElement(Opcoes, { lista: RESPONSAVEIS, ativo: form.colaborador, onEscolher: (o) => setForm((f) => ({ ...f, colaborador: f.colaborador === o ? "" : o })) })))),
-                    React.createElement(Secao, { titulo: "Pasta de trabalho", resumo: pasta ? pasta.name : "Nenhuma pasta vinculada", alerta: !!pasta, aberta: secoes.pasta, onToggle: () => setSecoes((v) => ({ ...v, pasta: !v.pasta })) },
+                    React.createElement(Secao, { id: "pasta", titulo: "Pasta de trabalho", resumo: pasta ? pasta.name : "Opcional: onde gravar os PDFs no computador", alerta: !!pasta, aberta: passo === "pasta", onToggle: () => setPasso((p) => (p === "pasta" ? "" : "pasta")) },
                         React.createElement("div", { style: {
                                 border: `1px solid ${pasta ? INK : HAIR}`,
                                 padding: 14,
@@ -19983,17 +20103,17 @@ function App() {
                                     border: `1px solid ${INK}`, padding: "9px 14px", fontFamily: GEO,
                                 } }, "Vincular pasta"),
                             React.createElement("div", { style: { fontSize: 11, color: MUTED, marginTop: 10, lineHeight: 1.7 } }, "Escolha onde salvar os PDFs. Depois disso eles s\u00E3o gravados l\u00E1 sozinhos, sem passar pela pasta de downloads."))))),
-                    React.createElement("div", { className: "mt-6" },
-                        React.createElement(Botao, { onClick: emitir }, form.anterior ? "Emitir transferência" : "Emitir e arquivar"),
-                        React.createElement("div", { style: { fontSize: 11, color: MUTED, marginTop: 10, lineHeight: 1.6 } }, "N\u00E3o precisa clicar aqui: ao baixar, copiar ou enviar, o certificado vai sozinho para o arquivo."))),
-                React.createElement("div", { className: "lg-cola" },
+                    React.createElement("div", { className: "mt-5", style: { borderTop: `1px solid ${HAIR}`, paddingTop: 20 } },
+                        React.createElement(Botao, { onClick: emitir, largo: true }, form.anterior ? "Emitir transferência" : "Emitir e arquivar"),
+                        React.createElement("div", { style: { fontSize: 12, color: MUTED, marginTop: 10, lineHeight: 1.6, textAlign: "center" } }, "N\u00E3o precisa clicar aqui: ao baixar, copiar ou enviar, o certificado vai sozinho para o arquivo."))),
+                React.createElement("div", { className: "lg-cola", id: "lg-previa", style: { scrollMarginTop: 80 } },
                     React.createElement("div", { className: "flex items-center justify-between mb-3" },
                         React.createElement(Rotulo, null, "Imagem para enviar"),
                         React.createElement("span", { style: { fontFamily: MONO, fontSize: 10, color: MUTED } }, gerando ? "gerando…" : importado ? "imagem original" : `${IMG_W}×${IMG_H} · jpg`)),
-                    React.createElement("div", { style: {
-                            background: PAPER, border: `1px solid ${HAIR}`, padding: 14,
-                            maxWidth: 560, opacity: gerando ? 0.55 : 1, transition: "opacity .2s",
-                        } }, imagem ? (React.createElement("img", { src: imagem, alt: "Certificado de autenticidade", style: { width: "100%", height: "auto", display: "block" } })) : (React.createElement("div", { style: { padding: 60, textAlign: "center", color: MUTED, fontSize: 13 } }, "Preparando a imagem\u2026"))),
+                    React.createElement("div", { className: "lg-cartao", style: {
+                            padding: 14, maxWidth: 560, opacity: gerando ? 0.55 : 1, transition: "opacity .2s",
+                            boxShadow: "0 18px 40px -24px rgba(13,13,12,.35)",
+                        } }, imagem ? (React.createElement("img", { src: imagem, alt: "Certificado de autenticidade", style: { width: "100%", height: "auto", display: "block", borderRadius: 6 } })) : (React.createElement("div", { style: { padding: 60, textAlign: "center", color: MUTED, fontSize: 13 } }, "Preparando a imagem\u2026"))),
                     React.createElement("div", { className: "flex flex-wrap gap-3 mt-4", style: { maxWidth: 560 } },
                         React.createElement(Botao, { onClick: baixarPdf, disabled: !imagem }, pasta ? "Gravar o PDF" : "Baixar o PDF"),
                         React.createElement(Botao, { variante: "linha", href: imagem || undefined, download: `${form.id}.jpg`, disabled: !imagem, onClick: () => arquivarDepois() }, "Baixar imagem"),
@@ -20003,11 +20123,15 @@ function App() {
                         React.createElement(Botao, { variante: "linha", onClick: copiarMensagem }, "Copiar mensagem"),
                         !negativo && React.createElement(Botao, { variante: "linha", onClick: copiarCodigo }, "Copiar c\u00F3digo"),
                         React.createElement(Botao, { variante: "linha", onClick: duplicar }, "Duplicar pe\u00E7a")),
-                    React.createElement("div", { style: { fontSize: 11, color: MUTED, marginTop: 12, maxWidth: 560, lineHeight: 1.6 } },
+                    React.createElement("div", { style: { fontSize: 12, color: MUTED, marginTop: 12, maxWidth: 560, lineHeight: 1.6 } },
                         "O arquivo ",
                         React.createElement("span", { style: { fontFamily: MONO } }, arquivoPdf),
-                        " \u00E9 o certificado completo.")))),
-            aba === "arquivo" && (React.createElement("div", { style: { background: PAPER, border: `1px solid ${HAIR}` } },
+                        " \u00E9 o certificado completo.")),
+                /* barra fixa no celular: ver e baixar sem rolar a tela */
+                React.createElement("div", { className: "lg-barra" },
+                    React.createElement(Botao, { variante: "linha", onClick: () => irPara("previa") }, "Ver certificado"),
+                    React.createElement(Botao, { onClick: baixarPdf, disabled: !imagem }, pasta ? "Gravar PDF" : "Baixar PDF")))),
+            aba === "arquivo" && (React.createElement("div", { className: "lg-cartao", style: { overflow: "hidden" } },
                 React.createElement("div", { className: "px-6 py-5", style: { borderBottom: `1px solid ${HAIR}` } },
                     React.createElement("div", { className: "flex items-baseline justify-between gap-4", style: { flexWrap: "wrap" } },
                         React.createElement("h2", { style: { fontSize: 18 } }, "Arquivo de certificados"),
@@ -20046,7 +20170,13 @@ function App() {
                 carregando ? (React.createElement("div", { className: "px-6 py-10", style: { color: MUTED, fontSize: 13 } }, "Carregando o arquivo\u2026")) : indice.length === 0 ? (React.createElement("div", { className: "px-6 py-12", style: { maxWidth: 460 } },
                     React.createElement("div", { style: { fontSize: 15, marginBottom: 6 } }, "Nenhum certificado emitido ainda."),
                     React.createElement("div", { style: { fontSize: 13, color: MUTED, lineHeight: 1.6, marginBottom: 18 } }, "Cada certificado emitido fica guardado aqui e pode ser reaberto para reenviar a imagem ou consultado pelo n\u00FAmero na aba Verificar."),
-                    React.createElement(Botao, { onClick: () => setAba("emitir") }, "Emitir o primeiro"))) : (React.createElement("div", null, indice.map((c) => {
+                    React.createElement(Botao, { onClick: () => setAba("emitir") }, "Emitir o primeiro"))) : (React.createElement("div", null,
+                    React.createElement("div", { className: "px-6 py-4", style: { borderBottom: `1px solid ${HAIR}` } },
+                        React.createElement("input", { type: "search", value: busca, onChange: (e) => setBusca(e.target.value), placeholder: "Buscar por n\u00FAmero, marca, modelo ou titular", "aria-label": "Buscar no arquivo", style: {
+                                ...inputStyle, border: `1px solid ${HAIR}`, borderRadius: 12, padding: "11px 14px", background: "#FAF9F6",
+                            } }),
+                        busca.trim() && (React.createElement("div", { style: { fontSize: 12.5, color: MUTED, marginTop: 8 } }, indiceVisivel.length ? `${indiceVisivel.length} encontrado${indiceVisivel.length === 1 ? "" : "s"}` : "Nada encontrado com essa busca."))),
+                    indiceVisivel.map((c) => {
                     const v = VEREDITOS[c.veredito] || VEREDITOS.autentico;
                     const vencido = c.validade && c.validade < hoje();
                     return (React.createElement("div", { key: c.id, className: "px-6 py-4 flex items-center gap-5", style: { borderBottom: `1px solid ${HAIR}`, flexWrap: "wrap" } },
@@ -20065,20 +20195,12 @@ function App() {
                             " \u2192 ",
                             c.validade ? fmtData(c.validade) : "permanente",
                             vencido ? " · vencido" : ""),
-                        React.createElement("button", { onClick: () => abrir(c.id), style: {
-                                fontSize: 10, letterSpacing: ".16em", textTransform: "uppercase",
-                                background: "none", border: `1px solid ${HAIR}`, padding: "7px 12px",
-                                cursor: "pointer",
-                            } }, "Abrir"),
+                        React.createElement("button", { onClick: () => abrir(c.id), style: pilula(false) }, "Abrir"),
                         React.createElement("button", { onClick: async () => {
                                 const reg = await lerCert(c.id);
                                 if (reg)
                                     transferir(reg);
-                            }, style: {
-                                fontSize: 10, letterSpacing: ".16em", textTransform: "uppercase",
-                                background: "none", border: `1px solid ${HAIR}`, padding: "7px 12px",
-                                cursor: "pointer",
-                            } }, "Transferir"),
+                            }, style: pilula(false) }, "Transferir"),
                         React.createElement("button", { onClick: async () => {
                                 if (!window.confirm(`Excluir o certificado ${c.id} do arquivo?\n\nIsso não pode ser desfeito.`))
                                     return;
@@ -20086,28 +20208,28 @@ function App() {
                                 agendarSync();
                                 setAviso(`Certificado ${c.id} removido do arquivo.`);
                             }, style: {
-                                fontSize: 10, letterSpacing: ".16em", textTransform: "uppercase",
+                                fontSize: 13, fontFamily: GEO, padding: "8px 4px", minHeight: 36,
                                 background: "none", border: "none", color: MUTED, cursor: "pointer",
                             } }, "Excluir")));
                 }))))),
             aba === "verificar" && (React.createElement("div", { style: { maxWidth: 620, margin: "0 auto" } },
-                React.createElement("div", { style: { background: PAPER, border: `1px solid ${HAIR}`, padding: 30 } },
-                    React.createElement("h2", { style: { fontSize: 18, marginBottom: 6 } }, "Verificar um certificado"),
+                React.createElement("div", { className: "lg-cartao", style: { padding: 30 } },
+                    React.createElement("h2", { style: { fontSize: 20, marginBottom: 6 } }, "Verificar um certificado"),
                     React.createElement("p", { style: { fontSize: 13, color: MUTED, lineHeight: 1.6, marginBottom: 22 } }, "O c\u00F3digo de valida\u00E7\u00E3o confirma que o documento saiu da Legitt. Somado ao nome do titular, fecha a prova. Buscar pelo nome ou pela marca tamb\u00E9m funciona."),
                     React.createElement("div", { style: { marginBottom: 12 } },
                         React.createElement(Rotulo, null, "Identifica\u00E7\u00E3o do certificado"),
                         React.createElement("div", { className: "flex gap-3 items-end mt-2" },
                             React.createElement("div", { className: "flex-1" },
-                                React.createElement(Entrada, { value: consulta, onChange: (e) => setConsulta(e.target.value), onKeyDown: (e) => e.key === "Enter" && verificar(), placeholder: "LGT-2026-XXXXXX ou nome do titular", style: { fontFamily: MONO, fontSize: 15 } })),
+                                React.createElement(Entrada, { value: consulta, onChange: (e) => setConsulta(e.target.value), onKeyDown: (e) => e.key === "Enter" && verificar(), placeholder: "LGT-2026-XXXXXX ou nome do titular", style: { fontFamily: MONO, fontSize: 16 } })),
                             React.createElement(Botao, { onClick: verificar }, "Conferir"))),
                     React.createElement("div", { style: { marginBottom: 12 } },
                         React.createElement(Rotulo, null, "Titular do certificado"),
                         React.createElement("div", { style: { marginTop: 6 } },
-                            React.createElement(Entrada, { value: titularConsulta, onChange: (e) => setTitularConsulta(e.target.value), onKeyDown: (e) => e.key === "Enter" && verificar(), placeholder: "Nome de quem solicitou o certificado", style: { fontSize: 14 } }))),
+                            React.createElement(Entrada, { value: titularConsulta, onChange: (e) => setTitularConsulta(e.target.value), onKeyDown: (e) => e.key === "Enter" && verificar(), placeholder: "Nome de quem solicitou o certificado", style: { fontSize: 16 } }))),
                     React.createElement("div", null,
                         React.createElement(Rotulo, null, "C\u00F3digo de valida\u00E7\u00E3o \u2014 impresso no documento"),
                         React.createElement("div", { style: { marginTop: 6 } },
-                            React.createElement(Entrada, { value: codigoConsulta, onChange: (e) => setCodigoConsulta(e.target.value), onKeyDown: (e) => e.key === "Enter" && verificar(), placeholder: "XXXX-XXXX-XXXX", style: { fontFamily: MONO, fontSize: 14 } }))),
+                            React.createElement(Entrada, { value: codigoConsulta, onChange: (e) => setCodigoConsulta(e.target.value), onKeyDown: (e) => e.key === "Enter" && verificar(), placeholder: "XXXX-XXXX-XXXX", style: { fontFamily: MONO, fontSize: 16 } }))),
                     prova && (React.createElement("div", { style: { marginTop: 26 } },
                         React.createElement("div", { style: {
                                 padding: "18px 20px",
