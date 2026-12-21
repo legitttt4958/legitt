@@ -18435,7 +18435,9 @@ function desenharCertificado(ctx, c, imgs, W, H) {
         ctx.font = fonte(26);
         parecerLinhas.forEach((ln, i) => ctx.fillText(ln, P, parecerTopo + 56 + i * 36));
     }
-    /* --- assinaturas, selo, cifra e QR --- */
+    /* --- assinaturas, selo, cifra e QR ---
+       Certificados novos não têm QR: a Cifra é a marca da Legitt.
+       O QR só aparece ao redesenhar certificados antigos que o tinham. */
     const seloR = 54;
     const cifraLado = 104;
     const link = (c.link || "").trim();
@@ -18849,10 +18851,7 @@ function App() {
             form.validade ? `Válido até: ${fmtData(form.validade)}` : `Validade: permanente`,
             form.anterior ? `Transferido do certificado: ${form.anterior}` : "",
             codigoAtual ? `Código de validação: ${codigoAtual}` : "",
-            (form.link || "").trim() ? `Confira online: ${form.link.trim()}` : "",
-            ``,
-            `O certificado traz um QR: aponte a câmera para abrir a página de`,
-            `conferência a qualquer momento.`,
+            !negativo && (form.link || "").trim() ? `Confira online: ${form.link.trim()}` : "",
             ``,
             `Legitt · autenticação de produtos de luxo`,
         ]
@@ -18930,7 +18929,7 @@ function App() {
             ...VAZIO,
             ...c,
             id: novoId(),
-            versao: VERSAO_CERT, sig: "", cifra: "", sigOrigem: "",
+            versao: VERSAO_CERT, sig: "", cifra: "", sigOrigem: "", link: "",
             anterior: c.id,
             titular: "",
             emissao: hoje(),
@@ -18945,7 +18944,7 @@ function App() {
         setForm((f) => ({
             ...f,
             id: novoId(),
-            versao: VERSAO_CERT, sig: "", cifra: "", sigOrigem: "",
+            versao: VERSAO_CERT, sig: "", cifra: "", sigOrigem: "", link: "",
             titular: "",
             fotos: [],
             observacoes: "",
@@ -19159,9 +19158,6 @@ function App() {
                                     padding: "7px 10px", cursor: "pointer", whiteSpace: "nowrap",
                                 } }, "Gerar")),
                         idRepetido && (React.createElement("div", { style: { fontSize: 11, color: OXBLOOD, marginTop: 6, lineHeight: 1.6 } }, "J\u00E1 existe um certificado com este n\u00FAmero no arquivo. Toque em Gerar para criar um novo."))),
-                    React.createElement(Campo, { label: "Link do QR \u2014 p\u00E1gina de confer\u00EAncia", dica: "Vai impresso como QR no certificado. Deixe em branco para n\u00E3o imprimir." },
-                        React.createElement(Entrada, { value: form.link, onChange: set("link"), placeholder: "https://legitt.br/c/LGT-2026-XXXXXX", style: { fontFamily: MONO, fontSize: 13 } }),
-                        (form.link || "").trim() && !qrCabe(form.link.trim()) && (React.createElement("div", { style: { fontSize: 11, color: OXBLOOD, marginTop: 6, lineHeight: 1.6 } }, "Link longo demais para o QR. Encurte para at\u00E9 213 caracteres."))),
                     form.anterior && (React.createElement("div", { style: {
                             border: `1px solid ${INK}`, background: "rgba(13,13,12,.04)",
                             padding: "14px 16px", marginBottom: 20,
@@ -19329,7 +19325,7 @@ function App() {
                     React.createElement("div", { style: { fontSize: 11, color: MUTED, marginTop: 12, maxWidth: 560, lineHeight: 1.6 } },
                         "O arquivo ",
                         React.createElement("span", { style: { fontFamily: MONO } }, arquivoPdf),
-                        " \u00E9 o certificado completo. O QR impresso nele leva \u00E0 p\u00E1gina de confer\u00EAncia que voc\u00EA informou.")))),
+                        " \u00E9 o certificado completo.")))),
             aba === "arquivo" && (React.createElement("div", { style: { background: PAPER, border: `1px solid ${HAIR}` } },
                 React.createElement("div", { className: "px-6 py-5", style: { borderBottom: `1px solid ${HAIR}` } },
                     React.createElement("div", { className: "flex items-baseline justify-between gap-4", style: { flexWrap: "wrap" } },
