@@ -17650,31 +17650,402 @@ async function lerIndice() {
         return [];
     }
 }
-async function salvarCert(cert) {
-    await window.storage.set(chave(cert.id), JSON.stringify(cert));
-    const idx = await lerIndice();
-    const resumo = {
-        id: cert.id, marca: cert.marca, modelo: cert.modelo, categoria: cert.categoria,
-        veredito: cert.veredito, emissao: cert.emissao, validade: cert.validade,
-        autenticador: cert.autenticador, colaborador: cert.colaborador,
-        titular: cert.titular, anterior: cert.anterior || "", link: cert.link || "",
-    };
-    const novo = [resumo, ...idx.filter((c) => c.id !== cert.id)];
-    await window.storage.set(IDX, JSON.stringify(novo));
-    return novo;
+/* Fila: gravações no arquivo acontecem uma de cada vez, sem atropelo */
+let filaArquivo = Promise.resolve();
+const naFila = (fn) => {
+    const p = filaArquivo.then(fn);
+    filaArquivo = p.catch(() => { });
+    return p;
+};
+/* opc.daNuvem: veio do outro aparelho (não precisa ser enviado de volta)
+   opc.manterData: restauração de backup (mantém a data original) */
+function salvarCert(cert, opc = {}) {
+    return naFila(async () => {
+        const c = opc.daNuvem || opc.manterData ? cert : { ...cert, atualizadoEm: new Date().toISOString() };
+        await window.storage.set(chave(c.id), JSON.stringify(c));
+        const idx = await lerIndice();
+        const resumo = {
+            id: c.id, marca: c.marca, modelo: c.modelo, categoria: c.categoria,
+            veredito: c.veredito, emissao: c.emissao, validade: c.validade,
+            autenticador: c.autenticador, colaborador: c.colaborador,
+            titular: c.titular, anterior: c.anterior || "", link: c.link || "",
+        };
+        const novo = [resumo, ...idx.filter((x) => x.id !== c.id)]
+            .sort((a, b) => (b.emissao || "").localeCompare(a.emissao || ""));
+        await window.storage.set(IDX, JSON.stringify(novo));
+        if (!opc.daNuvem)
+            await marcarPendente(c.id, "salvar");
+        return novo;
+    });
 }
 async function lerCert(id) {
     const r = await window.storage.get(chave(id));
     return r ? JSON.parse(r.value) : null;
 }
-async function apagarCert(id) {
+function apagarCert(id, opc = {}) {
+    return naFila(async () => {
+        try {
+            await window.storage.delete(chave(id));
+        }
+        catch { }
+        const idx = (await lerIndice()).filter((c) => c.id !== id);
+        await window.storage.set(IDX, JSON.stringify(idx));
+        if (!opc.daNuvem)
+            await marcarPendente(id, "apagar");
+        return idx;
+    });
+}
+/* ==========================================================================
+   Chaves de assinatura
+   A principal assina os certificados novos. As anteriores (de outro
+   aparelho, ou substituídas) ficam guardadas para conferir o que já foi
+   emitido com elas. Nenhuma chave é descartada.
+   ========================================================================== */
+const chaveValida = (k) => /^[0-9a-f]{64}$/.test(k || "");
+async function lerChaves() {
+    let principal = null, todas = [];
     try {
-        await window.storage.delete(chave(id));
+        const r = await window.storage.get("legitt:chave");
+        principal = r && r.value;
     }
     catch { }
-    const idx = (await lerIndice()).filter((c) => c.id !== id);
-    await window.storage.set(IDX, JSON.stringify(idx));
-    return idx;
+    try {
+        const r = await window.storage.get("legitt:chaves");
+        todas = r ? JSON.parse(r.value) : [];
+    }
+    catch { }
+    todas = [...new Set([principal, ...todas].filter(chaveValida))];
+    return { principal: chaveValida(principal) ? principal : null, todas };
+}
+async function gravarChaves(principal, todas) {
+    const lista = [...new Set([principal, ...todas].filter(chaveValida))];
+    await window.storage.set("legitt:chave", principal);
+    await window.storage.set("legitt:chaves", JSON.stringify(lista));
+    return { principal, todas: lista };
+}
+/* ==========================================================================
+   Sincronização entre aparelhos — repositório PRIVADO no GitHub
+   --------------------------------------------------------------------------
+   Cada certificado vira um arquivo trancado com a senha da Legitt
+   (AES-GCM, chave derivada da senha). Sem a senha, nem o GitHub lê os dados.
+   Todo aparelho conectado ao mesmo repositório, com a mesma senha, vê o
+   mesmo arquivo de certificados e usa a mesma chave de assinatura.
+   ========================================================================== */
+const SYNC_CFG = "legitt:sync:cfg";
+const SYNC_EST = "legitt:sync:estado";
+const PASTA_CERTS = "certificados/";
+const ARQ_CHAVES = "chaves.lgt";
+const lerJson = async (k, padrao) => {
+    try {
+        const r = await window.storage.get(k);
+        return r ? JSON.parse(r.value) : padrao;
+    }
+    catch {
+        return padrao;
+    }
+};
+const gravarJson = (k, v) => window.storage.set(k, JSON.stringify(v));
+const lerSyncCfg = () => lerJson(SYNC_CFG, null);
+const lerSyncEst = async () => ({ shas: {}, pendentes: {}, ...(await lerJson(SYNC_EST, {})) });
+/* o estado da sincronização também muda uma vez de cada vez */
+let filaEstado = Promise.resolve();
+function mexerEstado(fn) {
+    const p = filaEstado.then(async () => {
+        const e = await lerSyncEst();
+        const r = await fn(e);
+        await gravarJson(SYNC_EST, e);
+        return r;
+    });
+    filaEstado = p.catch(() => { });
+    return p;
+}
+const marcarPendente = (id, op) => mexerEstado((e) => { e.pendentes[id] = { op, t: Date.now() }; });
+const caminhoDoCert = (id) => PASTA_CERTS + String(id).replace(/[^A-Za-z0-9._-]/g, "_") + ".lgt";
+/* --- base64 e cofre --- */
+function bytesParaBase64(b) {
+    let s = "";
+    for (let i = 0; i < b.length; i += 0x8000)
+        s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    return btoa(s);
+}
+const textoParaBase64 = (t) => bytesParaBase64(new TextEncoder().encode(t));
+const base64ParaTexto = (b) => new TextDecoder().decode(base64ParaBytes(String(b).replace(/\s/g, "")));
+const cacheCofre = new Map();
+async function chaveDoCofre(senha, salB64) {
+    const id = salB64 + "|" + senha;
+    if (cacheCofre.has(id))
+        return cacheCofre.get(id);
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(senha), "PBKDF2", false, ["deriveKey"]);
+    const k = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: base64ParaBytes(salB64), iterations: 250000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    cacheCofre.set(id, k);
+    return k;
+}
+async function trancar(k, texto) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode(texto)));
+    return "LGT1:" + bytesParaBase64(iv) + ":" + bytesParaBase64(c);
+}
+async function destrancar(k, s) {
+    const [tag, iv, c] = String(s).trim().split(":");
+    if (tag !== "LGT1")
+        throw new Error("Arquivo em formato desconhecido.");
+    const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64ParaBytes(iv) }, k, base64ParaBytes(c));
+    return new TextDecoder().decode(p);
+}
+/* --- conversa com o GitHub --- */
+async function gh(cfg, metodo, caminho, corpo) {
+    let r;
+    try {
+        r = await fetch(`https://api.github.com/repos/${cfg.repo}${caminho}`, {
+            method: metodo,
+            cache: "no-store",
+            headers: {
+                Authorization: `Bearer ${cfg.token}`,
+                Accept: "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                ...(corpo ? { "Content-Type": "application/json" } : {}),
+            },
+            body: corpo ? JSON.stringify(corpo) : undefined,
+        });
+    }
+    catch {
+        const e = new Error("Sem conexão com o GitHub agora. Tento de novo sozinho.");
+        e.offline = true;
+        throw e;
+    }
+    if (!r.ok) {
+        const e = new Error(r.status === 401 ? "A chave de acesso do GitHub é inválida ou venceu. Gere outra e conecte de novo."
+            : r.status === 403 ? "A chave de acesso não tem permissão para gravar neste repositório."
+                : r.status === 404 ? "Repositório não encontrado. Confira o nome e se a chave de acesso inclui esse repositório."
+                    : `O GitHub respondeu com erro ${r.status}.`);
+        e.status = r.status;
+        throw e;
+    }
+    return r.status === 204 ? null : r.json();
+}
+async function baixarDoRepo(cfg, sha) {
+    const b = await gh(cfg, "GET", `/git/blobs/${sha}`);
+    return base64ParaTexto(b.content);
+}
+/* Grava várias mudanças num único registro (commit) do repositório */
+async function gravarNoRepo(cfg, mudancas, mensagem) {
+    const blobs = {};
+    for (const m of mudancas)
+        if (m.texto != null)
+            blobs[m.path] = (await gh(cfg, "POST", "/git/blobs", { content: m.texto, encoding: "utf-8" })).sha;
+    for (let tentativa = 0; tentativa < 4; tentativa++) {
+        const ref = await gh(cfg, "GET", `/git/ref/heads/${cfg.ramo}`);
+        const base = await gh(cfg, "GET", `/git/commits/${ref.object.sha}`);
+        const arvore = await gh(cfg, "POST", "/git/trees", {
+            base_tree: base.tree.sha,
+            tree: mudancas.map((m) => ({ path: m.path, mode: "100644", type: "blob", sha: m.texto != null ? blobs[m.path] : null })),
+        });
+        const commit = await gh(cfg, "POST", "/git/commits", { message: mensagem, tree: arvore.sha, parents: [ref.object.sha] });
+        try {
+            await gh(cfg, "PATCH", `/git/refs/heads/${cfg.ramo}`, { sha: commit.sha });
+            return blobs;
+        }
+        catch (e) {
+            /* o outro aparelho gravou no mesmo instante: refaz em cima do dele */
+            if (e.status !== 422)
+                throw e;
+        }
+    }
+    throw new Error("O GitHub estava ocupado. Tento de novo em instantes.");
+}
+/* Liga este aparelho ao repositório privado */
+async function conectarRepo({ repo, token, senha }) {
+    repo = String(repo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/, "").replace(/\/+$/, "");
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo))
+        throw new Error("Informe o repositório no formato usuario/nome, por exemplo legitttt4958/legitt-dados.");
+    if (!String(token || "").trim())
+        throw new Error("Cole a chave de acesso do GitHub.");
+    if (String(senha || "").length < 8)
+        throw new Error("A senha da Legitt precisa ter pelo menos 8 caracteres.");
+    const cfg = { repo, token: token.trim(), senha };
+    const info = await gh(cfg, "GET", "");
+    if (!info.private)
+        throw new Error("Este repositório é PÚBLICO. Os dados dos clientes só podem ir para um repositório privado.");
+    cfg.ramo = info.default_branch || "main";
+    let conf = null;
+    try {
+        const r = await gh(cfg, "GET", `/contents/legitt.json?ref=${encodeURIComponent(cfg.ramo)}`);
+        conf = JSON.parse(base64ParaTexto(r.content));
+    }
+    catch (e) {
+        if (e.status !== 404 && e.status !== 409)
+            throw e;
+    }
+    if (conf) {
+        const k = await chaveDoCofre(senha, conf.sal);
+        let certa = false;
+        try {
+            certa = (await destrancar(k, conf.teste)) === "legitt";
+        }
+        catch { }
+        if (!certa)
+            throw new Error("Senha diferente da usada no primeiro aparelho. Use a mesma senha.");
+        cfg.sal = conf.sal;
+    }
+    else {
+        const sal = bytesParaBase64(crypto.getRandomValues(new Uint8Array(16)));
+        const k = await chaveDoCofre(senha, sal);
+        const inicio = {
+            formato: 1,
+            aviso: "Arquivo do aplicativo Legitt. Os certificados ficam trancados com a senha da Legitt.",
+            sal,
+            teste: await trancar(k, "legitt"),
+        };
+        const corpo = { message: "Legitt: início do arquivo", content: textoParaBase64(JSON.stringify(inicio, null, 2)) };
+        try {
+            await gh(cfg, "PUT", "/contents/legitt.json", { ...corpo, branch: cfg.ramo });
+        }
+        catch (e) {
+            /* repositório ainda vazio: o GitHub cria o ramo principal sozinho */
+            if (e.status !== 404 && e.status !== 409 && e.status !== 422)
+                throw e;
+            await gh(cfg, "PUT", "/contents/legitt.json", corpo);
+        }
+        cfg.sal = sal;
+    }
+    await gravarJson(SYNC_CFG, cfg);
+    await mexerEstado((e) => { e.shas = {}; e.chavesSha = ""; e.chavesN = 0; });
+    return cfg;
+}
+async function desconectarRepo() {
+    try {
+        await window.storage.delete(SYNC_CFG);
+    }
+    catch { }
+}
+/* --- a sincronização em si --- */
+async function sincronizarAgora() {
+    const cfg = await lerSyncCfg();
+    if (!cfg)
+        return null;
+    const k = await chaveDoCofre(cfg.senha, cfg.sal);
+    const est = await lerSyncEst();
+    const lista = await gh(cfg, "GET", `/git/trees/${encodeURIComponent(cfg.ramo)}?recursive=1`);
+    const remoto = {};
+    for (const it of lista.tree || [])
+        if (it.type === "blob")
+            remoto[it.path] = it.sha;
+    const res = { baixados: 0, apagados: 0, enviados: 0, principal: null, pendentes: 0 };
+    const mudancas = [];
+    const novasShas = {};
+    /* 1. chaves de assinatura: todos os aparelhos usam a mesma principal */
+    let { principal, todas } = await lerChaves();
+    let enviarChaves = false;
+    if (remoto[ARQ_CHAVES]) {
+        if (est.chavesSha !== remoto[ARQ_CHAVES]) {
+            const rc = JSON.parse(await destrancar(k, await baixarDoRepo(cfg, remoto[ARQ_CHAVES])));
+            const uniao = [...new Set([rc.principal, ...(rc.todas || []), ...todas].filter(chaveValida))];
+            enviarChaves = uniao.length > new Set([rc.principal, ...(rc.todas || [])]).size;
+            principal = chaveValida(rc.principal) ? rc.principal : principal;
+            ({ principal, todas } = await gravarChaves(principal, uniao));
+            novasShas.chaves = remoto[ARQ_CHAVES];
+        }
+        else if (todas.length > (est.chavesN || 0)) {
+            enviarChaves = true;
+        }
+    }
+    else if (principal) {
+        enviarChaves = true;
+    }
+    res.principal = principal;
+    if (enviarChaves && principal)
+        mudancas.push({ path: ARQ_CHAVES, texto: await trancar(k, JSON.stringify({ principal, todas })) });
+    /* 2. certificados que mudaram no outro aparelho */
+    const idDoCaminho = {};
+    for (const [id, v] of Object.entries(est.shas))
+        idDoCaminho[v.p] = id;
+    for (const [path, sha] of Object.entries(remoto)) {
+        if (!path.startsWith(PASTA_CERTS))
+            continue;
+        const idConhecido = idDoCaminho[path];
+        if (idConhecido && est.shas[idConhecido].s === sha)
+            continue;
+        if (idConhecido && est.pendentes[idConhecido])
+            continue; /* mudou aqui também: vale a versão deste aparelho */
+        const cert = JSON.parse(await destrancar(k, await baixarDoRepo(cfg, sha)));
+        if (!cert || !cert.id || est.pendentes[cert.id])
+            continue;
+        await salvarCert(cert, { daNuvem: true });
+        novasShas[cert.id] = { p: path, s: sha };
+        res.baixados++;
+    }
+    /* 3. certificados excluídos no outro aparelho */
+    const apagarAqui = Object.entries(est.shas)
+        .filter(([id, v]) => !remoto[v.p] && !est.pendentes[id])
+        .map(([id]) => id);
+    for (const id of apagarAqui) {
+        await apagarCert(id, { daNuvem: true });
+        res.apagados++;
+    }
+    /* 4. o que mudou neste aparelho sobe para o repositório */
+    const idx = await lerIndice();
+    const conhecidos = new Set([...Object.keys(est.shas), ...Object.keys(novasShas)]);
+    const pend = { ...est.pendentes };
+    for (const c of idx)
+        if (!conhecidos.has(c.id) && !pend[c.id])
+            pend[c.id] = { op: "salvar", t: 0 }; /* nunca foi enviado */
+    const enviando = [];
+    for (const [id, p] of Object.entries(pend)) {
+        const path = caminhoDoCert(id);
+        const cert = p.op === "salvar" ? await lerCert(id) : null;
+        if (cert)
+            mudancas.push({ path, texto: await trancar(k, JSON.stringify(cert)) });
+        else if (remoto[path])
+            mudancas.push({ path, texto: null });
+        enviando.push([id, p, path, !!cert]);
+    }
+    let blobs = {};
+    if (mudancas.length) {
+        const n = enviando.length;
+        blobs = await gravarNoRepo(cfg, mudancas, n ? `Legitt: ${n} certificado${n === 1 ? "" : "s"} atualizado${n === 1 ? "" : "s"}` : "Legitt: chaves");
+        res.enviados = n;
+    }
+    /* 5. guarda o que foi feito, sem apagar o que mudou durante a sincronização */
+    return mexerEstado((e) => {
+        if (novasShas.chaves)
+            e.chavesSha = novasShas.chaves;
+        if (blobs[ARQ_CHAVES])
+            e.chavesSha = blobs[ARQ_CHAVES];
+        e.chavesN = todas.length;
+        for (const [id, v] of Object.entries(novasShas))
+            if (id !== "chaves")
+                e.shas[id] = v;
+        for (const id of apagarAqui)
+            delete e.shas[id];
+        for (const [id, p, path, existe] of enviando) {
+            if (existe)
+                e.shas[id] = { p: path, s: blobs[path] };
+            else
+                delete e.shas[id];
+            if (e.pendentes[id] && e.pendentes[id].t === p.t)
+                delete e.pendentes[id];
+        }
+        e.ultima = new Date().toISOString();
+        res.pendentes = Object.keys(e.pendentes).length;
+        return res;
+    });
+}
+/* uma sincronização por vez; pedidos no meio viram mais uma rodada */
+let syncRodando = null, syncDeNovo = false;
+function sincronizar() {
+    if (syncRodando) {
+        syncDeNovo = true;
+        return syncRodando;
+    }
+    syncRodando = (async () => {
+        let r;
+        do {
+            syncDeNovo = false;
+            r = await sincronizarAgora();
+        } while (syncDeNovo);
+        return r;
+    })().finally(() => { syncRodando = null; });
+    return syncRodando;
 }
 /* ==========================================================================
    Desenho do certificado no canvas
@@ -18602,6 +18973,57 @@ function Botao({ children, onClick, variante = "solido", disabled, href, downloa
         return (React.createElement("a", { href: href, download: download, style: estilos[variante], onClick: onClick }, children));
     return (React.createElement("button", { type: "button", onClick: onClick, disabled: disabled, style: estilos[variante] }, children));
 }
+/* Painel da aba Arquivo: sincronização entre aparelhos e backup */
+function PainelSync({ sync, conexao, setConexao, conectar, sincronizarJa, desligar, baixarBackup, restaurarBackup }) {
+    const quando = sync.ultima ? sync.ultima.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+    const cor = sync.estado === "erro" ? OXBLOOD : sync.estado === "offline" ? "#8A6D1F" : VERDE;
+    const status = !sync.ativo
+        ? "Desligada. Os certificados ficam só neste aparelho."
+        : sync.estado === "rodando"
+            ? "Sincronizando…"
+            : sync.estado === "offline"
+                ? `Sem internet agora${sync.pendentes ? ` · ${sync.pendentes} para enviar` : ""}. Envio sozinho quando a conexão voltar.`
+                : sync.estado === "erro"
+                    ? sync.erro
+                    : `Em dia${quando ? ` · última às ${quando}` : ""}.`;
+    const campo = (k, rotulo, tipo, dica, ph) => React.createElement(Campo, { label: rotulo, dica },
+        React.createElement(Entrada, { type: tipo, value: conexao[k] || "", placeholder: ph, autoComplete: "off", spellCheck: false,
+            onChange: (e) => setConexao({ ...conexao, [k]: e.target.value }) }));
+    const linkBotao = {
+        fontFamily: GEO, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase",
+        padding: "12px 22px", cursor: "pointer", display: "inline-block",
+        background: "transparent", color: INK, border: `1px solid ${HAIR}`,
+    };
+    return (React.createElement("div", { style: { borderTop: `1px solid ${HAIR}`, marginTop: 18, paddingTop: 16 } },
+        React.createElement(Rotulo, null, "Sincroniza\u00E7\u00E3o entre aparelhos e backup"),
+        React.createElement("div", { className: "flex items-center gap-2 mt-2", style: { fontSize: 12.5, lineHeight: 1.5 } },
+            React.createElement("span", { style: { width: 7, height: 7, borderRadius: "50%", flex: "none", background: sync.ativo ? cor : HAIR } }),
+            React.createElement("span", { style: { color: sync.estado === "erro" ? OXBLOOD : INK } }, status),
+            sync.ativo && sync.repo && (React.createElement("span", { style: { color: MUTED, fontFamily: MONO, fontSize: 11 } }, sync.repo))),
+        !conexao && (React.createElement("div", { className: "flex flex-wrap gap-2 mt-3" },
+            sync.ativo
+                ? React.createElement(React.Fragment, null,
+                    React.createElement(Botao, { variante: "linha", onClick: sincronizarJa, disabled: sync.estado === "rodando" }, "Sincronizar agora"),
+                    React.createElement(Botao, { variante: "linha", onClick: desligar }, "Desligar neste aparelho"))
+                : React.createElement(Botao, { onClick: () => setConexao({ repo: "", token: "", senha: "", senha2: "" }) }, "Ligar sincroniza\u00E7\u00E3o"),
+            React.createElement(Botao, { variante: "linha", onClick: baixarBackup }, "Baixar backup completo"),
+            React.createElement("label", { style: linkBotao },
+                "Restaurar backup",
+                React.createElement("input", { type: "file", accept: ".json,application/json", style: { display: "none" },
+                    onChange: (e) => { const a = e.target.files && e.target.files[0]; e.target.value = ""; if (a) restaurarBackup(a); } })))),
+        conexao && (React.createElement("div", { style: { border: `1px solid ${INK}`, padding: 18, marginTop: 14, maxWidth: 520 } },
+            React.createElement("div", { style: { fontSize: 12.5, lineHeight: 1.6, marginBottom: 16 } },
+                "Conecte este aparelho ao reposit\u00F3rio ", React.createElement("b", null, "privado"),
+                " da Legitt no GitHub. Fa\u00E7a o mesmo no outro aparelho, com a mesma senha: os dois passam a ver o mesmo arquivo."),
+            campo("repo", "Reposit\u00F3rio privado", "text", "No formato usuario/nome", "legitttt4958/legitt-dados"),
+            campo("token", "Chave de acesso do GitHub", "password", "Criada no GitHub, com permiss\u00E3o s\u00F3 para esse reposit\u00F3rio", ""),
+            campo("senha", "Senha da Legitt", "password", "Tranca os dados antes de sa\u00EDrem do aparelho. Use a mesma nos dois aparelhos. Sem ela, ningu\u00E9m abre o arquivo \u2014 nem voc\u00EAs.", ""),
+            campo("senha2", "Repita a senha", "password", "", ""),
+            conexao.erro && (React.createElement("div", { style: { fontSize: 12, color: OXBLOOD, lineHeight: 1.6, marginBottom: 12 } }, conexao.erro)),
+            React.createElement("div", { className: "flex flex-wrap gap-2" },
+                React.createElement(Botao, { onClick: conectar, disabled: !!conexao.conectando }, conexao.conectando ? "Conectando\u2026" : "Conectar"),
+                React.createElement(Botao, { variante: "linha", onClick: () => setConexao(null), disabled: !!conexao.conectando }, "Cancelar"))))));
+}
 function LinhaInfo({ label, valor, mono }) {
     return (React.createElement("div", { style: { borderBottom: `1px solid ${HAIR}`, padding: "9px 0" } },
         React.createElement("div", { style: { marginBottom: 3 } },
@@ -18634,6 +19056,51 @@ function App() {
     });
     const [indice, setIndice] = useState([]);
     const [carregando, setCarregando] = useState(true);
+    /* sincronização: ativo, estado ("ok" | "rodando" | "offline" | "erro"), ultima, erro, pendentes */
+    const [sync, setSync] = useState({ ativo: false, estado: "", ultima: null, erro: "", pendentes: 0 });
+    const [conexao, setConexao] = useState(null); /* formulário de conexão aberto */
+    const rodarSync = useCallback(async () => {
+        const cfg = await lerSyncCfg();
+        if (!cfg) {
+            setSync({ ativo: false, estado: "", ultima: null, erro: "", pendentes: 0 });
+            return;
+        }
+        setSync((s) => ({ ...s, ativo: true, repo: cfg.repo, estado: "rodando" }));
+        try {
+            const r = await sincronizar();
+            if (!r)
+                return;
+            setIndice(await lerIndice());
+            if (r.principal)
+                setChave(r.principal);
+            setSync({ ativo: true, repo: cfg.repo, estado: "ok", ultima: new Date(), erro: "", pendentes: r.pendentes });
+        }
+        catch (e) {
+            const est = await lerSyncEst();
+            setSync((s) => ({
+                ...s, ativo: true, estado: e.offline ? "offline" : "erro",
+                erro: e.message || "Falha na sincronização.", pendentes: Object.keys(est.pendentes).length,
+            }));
+        }
+    }, []);
+    /* depois de salvar ou excluir, sincroniza em seguida (agrupando cliques próximos) */
+    const timerSync = useRef(null);
+    const agendarSync = useCallback(() => {
+        clearTimeout(timerSync.current);
+        timerSync.current = setTimeout(() => rodarSync(), 1200);
+    }, [rodarSync]);
+    /* traz o que o outro aparelho fez: a cada minuto, ao voltar ao app e ao voltar a internet */
+    useEffect(() => {
+        const aoVoltar = () => { if (document.visibilityState === "visible") rodarSync(); };
+        const relogio = setInterval(() => { if (document.visibilityState === "visible") rodarSync(); }, 60000);
+        document.addEventListener("visibilitychange", aoVoltar);
+        window.addEventListener("online", rodarSync);
+        return () => {
+            clearInterval(relogio);
+            document.removeEventListener("visibilitychange", aoVoltar);
+            window.removeEventListener("online", rodarSync);
+        };
+    }, [rodarSync]);
     const [aviso, setAviso] = useState(null);
     const [consulta, setConsulta] = useState("");
     const [achado, setAchado] = useState(undefined);
@@ -18646,20 +19113,21 @@ function App() {
             const idx = await lerIndice();
             setIndice(idx);
             try {
-                let k = null;
-                try {
-                    const r = await window.storage.get("legitt:chave");
-                    k = r && r.value;
-                }
-                catch { }
-                if (!k || !/^[0-9a-f]{64}$/.test(k)) {
-                    k = gerarChave();
-                    await window.storage.set("legitt:chave", k);
-                }
-                setChave(k);
+                let { principal, todas } = await lerChaves();
+                if (!principal)
+                    principal = gerarChave();
+                await gravarChaves(principal, todas);
+                setChave(principal);
+            }
+            catch { }
+            /* pede ao navegador para não apagar o arquivo sozinho */
+            try {
+                if (navigator.storage && navigator.storage.persist)
+                    await navigator.storage.persist();
             }
             catch { }
             setCarregando(false);
+            rodarSync();
         })();
     }, []);
     /* Certificado reaberto do arquivo: mantém a assinatura e a Cifra com que
@@ -18739,25 +19207,52 @@ function App() {
             setAviso(e.message || "Não foi possível carregar as fotos.");
         }
     }, [form.fotos.length]);
-    const emitir = async () => {
-        /* falta algo? abre a seção onde o campo está, senão o aviso fica órfão */
-        if (!form.marca.trim()) {
-            setSecoes((v) => ({ ...v, item: true }));
-            return setAviso("Informe a marca do item.");
-        }
-        if (!form.autenticador.trim()) {
-            setSecoes((v) => ({ ...v, resp: true }));
-            return setAviso("Informe o autenticador responsável.");
+    /* Guarda o certificado no arquivo. auto = chamado ao baixar, copiar ou enviar. */
+    const ultimoSalvo = useRef("");
+    const arquivar = async (auto) => {
+        const falta = !form.marca.trim() ? "a marca do item" : !form.autenticador.trim() ? "o autenticador" : "";
+        if (falta) {
+            /* abre a seção onde o campo está, senão o aviso fica órfão */
+            if (!auto) {
+                setSecoes((v) => ({ ...v, [form.marca.trim() ? "resp" : "item"]: true }));
+                setAviso(`Informe ${falta}.`);
+            }
+            return `Atenção: falta ${falta}. O certificado não foi para o arquivo.`;
         }
         if (idRepetido) {
-            return setAviso("Este número já existe no arquivo. Toque em Gerar para criar um novo.");
+            if (!auto)
+                setAviso("Este número já existe no arquivo. Toque em Gerar para criar um novo.");
+            return "Atenção: este número já existe no arquivo. O certificado não foi arquivado.";
         }
+        if (!sigEf)
+            return "Atenção: a assinatura ainda não ficou pronta. Tente de novo.";
+        /* nada mudou desde o último salvamento: não grava de novo */
+        if (auto && ultimoSalvo.current === chaveDesenho)
+            return "";
+        const { sigOrigem, ...dados } = form;
+        const idx = await salvarCert({ ...dados, sig: sigEf, cifra: cifraEf });
+        setIndice(idx);
+        ultimoSalvo.current = chaveDesenho;
+        /* a partir daqui este formulário é o próprio registro arquivado */
+        setForm((f) => ({ ...f, sig: sigEf, cifra: cifraEf, sigOrigem: f.id }));
+        agendarSync();
+        return "";
+    };
+    /* depois de baixar, copiar ou enviar: arquiva e só avisa se algo faltou */
+    const arquivarDepois = async () => {
         try {
-            const { sigOrigem, ...dados } = form;
-            const idx = await salvarCert({ ...dados, sig: sigEf, cifra: cifraEf });
-            setIndice(idx);
-            /* a partir daqui este formulário é o próprio registro arquivado */
-            setForm((f) => ({ ...f, sig: sigEf, cifra: cifraEf, sigOrigem: f.id }));
+            const alerta = await arquivar(true);
+            if (alerta)
+                setAviso(alerta);
+        }
+        catch {
+            setAviso("Não foi possível gravar o certificado no arquivo.");
+        }
+    };
+    const emitir = async () => {
+        try {
+            if (await arquivar(false))
+                return;
             if (pasta && imagem && (await garantirPermissao(pasta))) {
                 await gravarNaPasta(pasta, arquivoPdf, pdfDoForm());
                 setAviso(`${form.id} arquivado e salvo em "${pasta.name}".`);
@@ -18781,6 +19276,7 @@ function App() {
         catch {
             setAviso("O navegador não permitiu copiar. Segure a imagem para salvar.");
         }
+        arquivarDepois();
     };
     /* ---- Pasta vinculada: o PDF vai direto para lá ---- */
     const suportaPasta = typeof window !== "undefined" && typeof window.showDirectoryPicker === "function";
@@ -18831,6 +19327,7 @@ function App() {
         catch {
             setAviso("Não foi possível gravar o PDF.");
         }
+        arquivarDepois();
     };
     /* Parecer negativo não tem código de validação: nem na imagem, nem na mensagem */
     const codigoAtual = negativo ? "" : codigoDaAssinatura(sigEf ? hexParaBytes(sigEf) : null);
@@ -18866,6 +19363,7 @@ function App() {
         catch {
             setAviso("Não foi possível copiar a mensagem.");
         }
+        arquivarDepois();
     };
     /* ---- Lote: regera o PDF de todos os certificados ---- */
     const baixarLote = async () => {
@@ -18919,9 +19417,11 @@ function App() {
         catch {
             setAviso("Não foi possível copiar.");
         }
+        arquivarDepois();
     };
     const abrirWhatsApp = () => {
         window.open(`https://wa.me/?text=${encodeURIComponent(textoEnvio())}`, "_blank");
+        arquivarDepois();
     };
     /* ---- Transferência: a peça foi revendida, o novo dono recebe o seu ---- */
     const transferir = (c) => {
@@ -19049,10 +19549,24 @@ function App() {
         /* Parecer negativo não tem código de validação: nenhum código vale para ele */
         const negativoReg = !!registro && registro.veredito === "inautentico";
         const sigRegistro = registro && registro.sig ? hexParaBytes(registro.sig) : null;
-        const codEsperado = normalizarNome(codigoDaAssinatura(sigRegistro || (await assinar(chave, msgCodigo(numero)))));
+        /* sem registro aqui: confere com todas as chaves da Legitt, inclusive as de outros aparelhos */
+        let bate = false;
+        if (codInformado) {
+            if (sigRegistro)
+                bate = normalizarNome(codigoDaAssinatura(sigRegistro)) === codInformado;
+            else {
+                const { todas } = await lerChaves();
+                for (const k of todas.length ? todas : [chave]) {
+                    if (normalizarNome(codigoDaAssinatura(await assinar(k, msgCodigo(numero)))) === codInformado) {
+                        bate = true;
+                        break;
+                    }
+                }
+            }
+        }
         const codigo = negativoReg
             ? (codInformado ? "semCodigo" : "vazio")
-            : !codInformado ? "vazio" : codInformado === codEsperado ? "ok" : "erro";
+            : !codInformado ? "vazio" : bate ? "ok" : "erro";
         /* Titular: só dá para conferir contra o arquivo quando o registro existe aqui */
         const titular = !titularConsulta.trim()
             ? "vazio"
@@ -19091,16 +19605,110 @@ function App() {
     };
     const importarChave = async () => {
         const k = window.prompt("Cole a chave de assinatura da Legitt (64 caracteres).\n\n" +
-            "Isso substitui a chave atual. Certificados emitidos com a chave " +
-            "anterior deixarão de ser conferidos.");
+            "Ela passa a assinar os certificados novos. A chave atual continua " +
+            "guardada para conferir os certificados já emitidos com ela.");
         if (!k)
             return;
         const limpa = k.trim().toLowerCase().replace(/[^0-9a-f]/g, "");
         if (!/^[0-9a-f]{64}$/.test(limpa))
             return setAviso("Chave inválida.");
-        await window.storage.set("legitt:chave", limpa);
+        const { todas } = await lerChaves();
+        await gravarChaves(limpa, todas);
         setChave(limpa);
-        setAviso("Chave substituída.");
+        agendarSync();
+        setAviso("Chave restaurada. A anterior continua guardada para conferir os certificados antigos.");
+    };
+    /* ---- Sincronização: ligar, desligar ---- */
+    const conectar = async () => {
+        const c = conexao;
+        if ((c.senha || "") !== (c.senha2 || ""))
+            return setConexao({ ...c, erro: "As duas senhas n\u00E3o s\u00E3o iguais." });
+        setConexao({ ...c, erro: "", conectando: true });
+        try {
+            await conectarRepo(c);
+            setConexao(null);
+            setAviso("Aparelho conectado. Sincronizando o arquivo\u2026");
+            await rodarSync();
+        }
+        catch (e) {
+            setConexao({ ...c, conectando: false, erro: e.message || "N\u00E3o foi poss\u00EDvel conectar." });
+        }
+    };
+    const desligar = async () => {
+        if (!window.confirm("Desligar a sincroniza\u00E7\u00E3o neste aparelho?\n\nOs certificados continuam aqui e no reposit\u00F3rio; s\u00F3 param de ser trocados."))
+            return;
+        await desconectarRepo();
+        await rodarSync();
+        setAviso("Sincroniza\u00E7\u00E3o desligada neste aparelho.");
+    };
+    /* ---- Backup completo: certificados, fotos e chaves, trancados com senha ---- */
+    const baixarBackup = async () => {
+        const cfg = await lerSyncCfg();
+        const senha = cfg ? cfg.senha : window.prompt("Crie uma senha para trancar o backup (m\u00EDnimo 8 caracteres).\n\nGuarde essa senha: sem ela o backup n\u00E3o abre.");
+        if (!senha)
+            return;
+        if (senha.length < 8)
+            return setAviso("A senha precisa ter pelo menos 8 caracteres.");
+        try {
+            const certificados = [];
+            for (const c of await lerIndice()) {
+                const x = await lerCert(c.id);
+                if (x)
+                    certificados.push(x);
+            }
+            const chaves = await lerChaves();
+            const sal = bytesParaBase64(crypto.getRandomValues(new Uint8Array(16)));
+            const k = await chaveDoCofre(senha, sal);
+            const pacote = {
+                formato: "legitt-backup-1", criadoEm: new Date().toISOString(),
+                certificados: certificados.length, sal,
+                dados: await trancar(k, JSON.stringify({ chaves, certificados })),
+            };
+            baixar(JSON.stringify(pacote), `legitt-backup-${hoje()}.json`, "application/json");
+            setAviso(`Backup com ${certificados.length} certificado(s) e as chaves${cfg ? ", trancado com a senha da sincroniza\u00E7\u00E3o" : ""}.`);
+        }
+        catch {
+            setAviso("N\u00E3o foi poss\u00EDvel gerar o backup.");
+        }
+    };
+    const restaurarBackup = async (arquivo) => {
+        try {
+            const pacote = JSON.parse(await arquivo.text());
+            if (pacote.formato !== "legitt-backup-1")
+                return setAviso("Este arquivo n\u00E3o \u00E9 um backup da Legitt.");
+            const senha = window.prompt("Senha do backup:");
+            if (!senha)
+                return;
+            let dados;
+            try {
+                dados = JSON.parse(await destrancar(await chaveDoCofre(senha, pacote.sal), pacote.dados));
+            }
+            catch {
+                return setAviso("Senha errada ou arquivo danificado.");
+            }
+            /* chaves: junta todas; a principal do backup s\u00F3 entra num aparelho ainda vazio */
+            const atual = await lerChaves();
+            const ch = dados.chaves || {};
+            const vazio = !(await lerIndice()).length;
+            const principal = vazio && chaveValida(ch.principal) ? ch.principal : atual.principal;
+            await gravarChaves(principal, [...atual.todas, ...(ch.todas || [])]);
+            setChave(principal);
+            /* certificados: entra o que falta e o que estiver mais novo no backup; nada \u00E9 apagado */
+            let n = 0;
+            for (const c of dados.certificados || []) {
+                const local = await lerCert(c.id);
+                if (!local || (c.atualizadoEm || "") > (local.atualizadoEm || "")) {
+                    await salvarCert(c, { manterData: true });
+                    n++;
+                }
+            }
+            setIndice(await lerIndice());
+            agendarSync();
+            setAviso(`${n} certificado(s) restaurado(s). Nada do que j\u00E1 estava aqui foi apagado.`);
+        }
+        catch {
+            setAviso("N\u00E3o foi poss\u00EDvel ler o backup.");
+        }
     };
     const abas = [["emitir", "Emitir"], ["arquivo", "Arquivo"], ["verificar", "Verificar"]];
     return (React.createElement("div", { style: { background: CANVAS_BG, minHeight: "100vh", color: INK, fontFamily: GEO } },
@@ -19130,7 +19738,12 @@ function App() {
                             fontSize: 9.5, letterSpacing: "0.24em", textTransform: "uppercase",
                             color: MUTED, paddingBottom: 2,
                         } }, "Autentica\u00E7\u00E3o de artigos de luxo")),
-                React.createElement("nav", { className: "flex gap-7" }, abas.map(([k, l]) => (React.createElement("button", { key: k, className: "lg-tab", onClick: () => setAba(k), style: {
+                React.createElement("nav", { className: "flex gap-7 items-center" }, sync.ativo && (React.createElement("button", { onClick: () => setAba("arquivo"), title: sync.erro || "Sincroniza\u00E7\u00E3o entre aparelhos", style: {
+                        order: 9, display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", cursor: "pointer",
+                        fontFamily: MONO, fontSize: 10, color: sync.estado === "erro" ? OXBLOOD : MUTED, padding: 0,
+                    } },
+                    React.createElement("span", { style: { width: 6, height: 6, borderRadius: "50%", background: sync.estado === "erro" ? OXBLOOD : sync.estado === "offline" ? "#8A6D1F" : VERDE } }),
+                    sync.estado === "rodando" ? "sincronizando" : sync.estado === "offline" ? "sem internet" : sync.estado === "erro" ? "erro na sincroniza\u00E7\u00E3o" : "sincronizado")), abas.map(([k, l]) => (React.createElement("button", { key: k, className: "lg-tab", onClick: () => setAba(k), style: {
                         fontSize: 10.5, letterSpacing: "0.2em", textTransform: "uppercase",
                         color: aba === k ? INK : MUTED, paddingBottom: 4, background: "none",
                         border: "none", borderBottom: `1px solid ${aba === k ? INK : "transparent"}`,
@@ -19304,7 +19917,8 @@ function App() {
                                 } }, "Vincular pasta"),
                             React.createElement("div", { style: { fontSize: 11, color: MUTED, marginTop: 10, lineHeight: 1.7 } }, "Escolha onde salvar os PDFs. Depois disso eles s\u00E3o gravados l\u00E1 sozinhos, sem passar pela pasta de downloads."))))),
                     React.createElement("div", { className: "mt-6" },
-                        React.createElement(Botao, { onClick: emitir }, form.anterior ? "Emitir transferência" : "Emitir e arquivar"))),
+                        React.createElement(Botao, { onClick: emitir }, form.anterior ? "Emitir transferência" : "Emitir e arquivar"),
+                        React.createElement("div", { style: { fontSize: 11, color: MUTED, marginTop: 10, lineHeight: 1.6 } }, "N\u00E3o precisa clicar aqui: ao baixar, copiar ou enviar, o certificado vai sozinho para o arquivo."))),
                 React.createElement("div", { className: "lg-cola" },
                     React.createElement("div", { className: "flex items-center justify-between mb-3" },
                         React.createElement(Rotulo, null, "Imagem para enviar"),
@@ -19315,7 +19929,7 @@ function App() {
                         } }, imagem ? (React.createElement("img", { src: imagem, alt: "Certificado de autenticidade", style: { width: "100%", height: "auto", display: "block" } })) : (React.createElement("div", { style: { padding: 60, textAlign: "center", color: MUTED, fontSize: 13 } }, "Preparando a imagem\u2026"))),
                     React.createElement("div", { className: "flex flex-wrap gap-3 mt-4", style: { maxWidth: 560 } },
                         React.createElement(Botao, { onClick: baixarPdf, disabled: !imagem }, pasta ? "Gravar o PDF" : "Baixar o PDF"),
-                        React.createElement(Botao, { variante: "linha", href: imagem || undefined, download: `${form.id}.jpg`, disabled: !imagem }, "Baixar imagem"),
+                        React.createElement(Botao, { variante: "linha", href: imagem || undefined, download: `${form.id}.jpg`, disabled: !imagem, onClick: () => arquivarDepois() }, "Baixar imagem"),
                         React.createElement(Botao, { variante: "linha", onClick: copiarImagem, disabled: !imagem }, "Copiar imagem")),
                     React.createElement("div", { className: "flex flex-wrap gap-3 mt-4", style: { maxWidth: 560 } },
                         React.createElement(Botao, { variante: "linha", onClick: abrirWhatsApp }, "Enviar no WhatsApp"),
@@ -19347,7 +19961,8 @@ function App() {
                                 fontSize: 10, letterSpacing: ".16em", textTransform: "uppercase",
                                 background: "none", border: "none", color: MUTED, cursor: "pointer",
                                 fontFamily: GEO, padding: "6px 4px",
-                            } }, "Restaurar"))),
+                            } }, "Restaurar")),
+                    React.createElement(PainelSync, { sync, conexao, setConexao, conectar, sincronizarJa: rodarSync, desligar, baixarBackup, restaurarBackup })),
                 !carregando && indice.length > 0 && (React.createElement("div", { className: "px-6", style: {
                         display: "grid", gridTemplateColumns: "repeat(4, 1fr)",
                         borderBottom: `1px solid ${HAIR}`,
@@ -19400,6 +20015,7 @@ function App() {
                                 if (!window.confirm(`Excluir o certificado ${c.id} do arquivo?\n\nIsso não pode ser desfeito.`))
                                     return;
                                 setIndice(await apagarCert(c.id));
+                                agendarSync();
                                 setAviso(`Certificado ${c.id} removido do arquivo.`);
                             }, style: {
                                 fontSize: 10, letterSpacing: ".16em", textTransform: "uppercase",
@@ -19521,7 +20137,7 @@ function App() {
                         React.createElement("div", { className: "mt-5" },
                             React.createElement(Botao, { variante: "linha", onClick: () => abrir(achado.id) }, "Abrir certificado")))))))),
         React.createElement("div", { className: "px-6 pb-10", style: { maxWidth: 1360, margin: "0 auto" } },
-            React.createElement("div", { style: { fontFamily: MONO, fontSize: 10, color: MUTED, letterSpacing: ".05em" } }, "legitt \u00B7 emissor de certificados \u00B7 os registros ficam salvos neste aplicativo"))));
+            React.createElement("div", { style: { fontFamily: MONO, fontSize: 10, color: MUTED, letterSpacing: ".05em" } }, "legitt \u00B7 emissor de certificados \u00B7 ", sync.ativo ? "os registros ficam neste aparelho e no reposit\u00F3rio privado da Legitt" : "os registros ficam salvos neste aparelho"))));
 }
 ReactDOMClient.createRoot(document.getElementById('raiz')).render(React.createElement(App));
 </script>
