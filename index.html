@@ -9,9 +9,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Legitt">
-<link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIGZpbGw9IiMwRDBEMEMiLz4KPHRleHQgeD0iMjU2IiB5PSIzMDAiIGZvbnQtZmFtaWx5PSJIZWx2ZXRpY2EsQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxNDAiCiAgICAgIGZvbnQtd2VpZ2h0PSI1MDAiIGZpbGw9IiNGMUYxRUYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGxldHRlci1zcGFjaW5nPSItNCI+bGVnaXR0PC90ZXh0Pgo8L3N2Zz4=">
-<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIGZpbGw9IiMwRDBEMEMiLz4KPHRleHQgeD0iMjU2IiB5PSIzMDAiIGZvbnQtZmFtaWx5PSJIZWx2ZXRpY2EsQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxNDAiCiAgICAgIGZvbnQtd2VpZ2h0PSI1MDAiIGZpbGw9IiNGMUYxRUYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGxldHRlci1zcGFjaW5nPSItNCI+bGVnaXR0PC90ZXh0Pgo8L3N2Zz4=">
-<link rel="manifest" href="data:application/manifest+json;base64,eyJuYW1lIjogIkxlZ2l0dCDigJQgQ2VydGlmaWNhZG9zIiwgInNob3J0X25hbWUiOiAiTGVnaXR0IiwgImRlc2NyaXB0aW9uIjogIkVtaXNzb3IgZGUgY2VydGlmaWNhZG9zIGRlIGF1dGVudGljaWRhZGUiLCAic3RhcnRfdXJsIjogIi4iLCAic2NvcGUiOiAiLiIsICJkaXNwbGF5IjogInN0YW5kYWxvbmUiLCAib3JpZW50YXRpb24iOiAicG9ydHJhaXQtcHJpbWFyeSIsICJiYWNrZ3JvdW5kX2NvbG9yIjogIiNGMUYxRUYiLCAidGhlbWVfY29sb3IiOiAiIzBEMEQwQyIsICJpY29ucyI6IFt7InNyYyI6ICJkYXRhOmltYWdlL3N2Zyt4bWw7YmFzZTY0LFBITjJaeUI0Yld4dWN6MGlhSFIwY0RvdkwzZDNkeTUzTXk1dmNtY3ZNakF3TUM5emRtY2lJSFpwWlhkQ2IzZzlJakFnTUNBMU1USWdOVEV5SWo0S1BISmxZM1FnZDJsa2RHZzlJalV4TWlJZ2FHVnBaMmgwUFNJMU1USWlJR1pwYkd3OUlpTXdSREJFTUVNaUx6NEtQSFJsZUhRZ2VEMGlNalUySWlCNVBTSXpNREFpSUdadmJuUXRabUZ0YVd4NVBTSklaV3gyWlhScFkyRXNRWEpwWVd3c2MyRnVjeTF6WlhKcFppSWdabTl1ZEMxemFYcGxQU0l4TkRBaUNpQWdJQ0FnSUdadmJuUXRkMlZwWjJoMFBTSTFNREFpSUdacGJHdzlJaU5HTVVZeFJVWWlJSFJsZUhRdFlXNWphRzl5UFNKdGFXUmtiR1VpSUd4bGRIUmxjaTF6Y0dGamFXNW5QU0l0TkNJK2JHVm5hWFIwUEM5MFpYaDBQZ284TDNOMlp6ND0iLCAic2l6ZXMiOiAiNTEyeDUxMiIsICJ0eXBlIjogImltYWdlL3N2Zyt4bWwiLCAicHVycG9zZSI6ICJhbnkgbWFza2FibGUifV19">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icone-192.png">
+<link rel="manifest" href="manifest.webmanifest">
 <style>
 /* Substituto enxuto das classes de utilidade usadas pelo aplicativo */
 *, *::before, *::after { box-sizing: border-box; }
@@ -70,19 +70,30 @@ window.storage = (function () {
   function abrir() {
     if (pronto) return pronto;
     pronto = new Promise(function (ok, falha) {
-      var req = indexedDB.open(DB, 1);
+      /* navegador sem banco (aba anônima, prévia): guarda só na memória */
+      var semBanco = function () { ok(null); };
+      var req;
+      try { req = indexedDB.open(DB, 1); } catch (e) { semBanco(); return; }
       req.onupgradeneeded = function () {
         var db = req.result;
         if (!db.objectStoreNames.contains(LOJA)) db.createObjectStore(LOJA);
       };
       req.onsuccess = function () { ok(req.result); };
-      req.onerror = function () { falha(req.error); };
+      req.onerror = semBanco;
     });
     return pronto;
   }
+  var memoria = new Map();
+  var lojaMemoria = {
+    get: function (k) { return { result: memoria.get(k) }; },
+    put: function (v, k) { memoria.set(k, v); return {}; },
+    delete: function (k) { memoria.delete(k); return {}; },
+    getAllKeys: function () { return { result: Array.from(memoria.keys()) }; },
+  };
 
   function tx(modo, fn) {
     return abrir().then(function (db) {
+      if (!db) { var r0 = fn(lojaMemoria); return r0 && r0.result; }
       return new Promise(function (ok, falha) {
         var t = db.transaction(LOJA, modo);
         var r = fn(t.objectStore(LOJA));
@@ -17392,6 +17403,7 @@ const VEREDITOS = {
 const CATEGORIAS = [
     "Tênis", "Camiseta", "Camisa", "Moletom", "Jaqueta", "Calça",
     "Bermuda", "Shorts", "Meia", "Boné", "Bolsa", "Mochila", "Cinto", "Óculos",
+    "Polo", "Casaco", "Sandália", "Chinelo", "Babuche", "Sapato", "Sapatênis", "Bota", "Carteira", "Gorro", "Cachecol", "Lenço", "Suéter", "Cardigã", "Colete", "Roupa íntima",
 ];
 const MODELOS = [
     "Básico", "Clássico", "Retrô", "Premium", "Edição limitada", "Colaboração", "Coleção sazonal",
@@ -17424,61 +17436,344 @@ const RESPONSAVEIS = ["Davi Lacerda", "João Vitor Morais"];
 /* Presets: uma marca preenche categoria, materiais e pontos de praxe */
 const PRESETS = {
     "Comme des Garçons": { categoria: "Camiseta", materiais: "Algodão",
-        pontos: ["etiqueta interna", "numeração", "logotipo", "estampa", "costura", "etiqueta de composição"] },
+        pontos: ["etiqueta interna", "numeração", "logotipo", "estampa", "costura", "etiqueta de composição"],
+        modelos: ["PLAY Heart", "PLAY x Converse|Tênis|Lona", "Shirt|Camisa|Algodão", "Homme Plus"] },
     "Ralph Lauren": { categoria: "Camisa", materiais: "Algodão",
-        pontos: ["logotipo", "etiqueta interna", "etiqueta de composição", "costura", "acabamento", "aviamentos"] },
+        pontos: ["logotipo", "etiqueta interna", "etiqueta de composição", "costura", "acabamento", "aviamentos"],
+        modelos: ["Polo Pony|Polo|Piquet de algodão", "Big Pony|Polo|Piquet de algodão", "Oxford", "Cable Knit|Suéter|Algodão", "Polo Bear|Suéter|Algodão"] },
     "Golden Goose": { categoria: "Tênis", materiais: "Couro e camurça",
-        pontos: ["solado", "entressola", "costura", "material", "logotipo", "numeração", "acabamento"] },
-    Moncler: { categoria: "Jaqueta", materiais: "Nylon e penas",
-        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material", "numeração"] },
+        pontos: ["solado", "entressola", "costura", "material", "logotipo", "numeração", "acabamento"],
+        modelos: ["Super-Star", "Ball Star", "Mid Star", "Hi Star", "Purestar"] },
+    "Moncler": { categoria: "Jaqueta", materiais: "Nylon e penas",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material", "numeração"],
+        modelos: ["Maya", "Montclar", "Karakorum", "Grenoble", "Colete|Colete|Nylon e penas"] },
     "Louis Vuitton": { categoria: "Bolsa", materiais: "Canvas revestido e couro",
-        pontos: ["logotipo", "aviamentos", "costura", "material", "numeração", "acabamento", "etiqueta interna"] },
-    Gucci: { categoria: "Bolsa", materiais: "Couro",
-        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"] },
-    Prada: { categoria: "Bolsa", materiais: "Nylon e couro",
-        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"] },
-    Balenciaga: { categoria: "Tênis", materiais: "Couro e malha",
-        pontos: ["solado", "logotipo", "costura", "material", "numeração", "acabamento"] },
-    Dior: { categoria: "Bolsa", materiais: "Couro",
-        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"] },
+        pontos: ["logotipo", "aviamentos", "costura", "material", "numeração", "acabamento", "etiqueta interna"],
+        modelos: ["Neverfull", "Speedy", "Keepall", "Alma", "Pochette Métis", "OnTheGo", "Multi Pochette", "LV Trainer|Tênis|Couro", "Carteira|Carteira|Canvas revestido"] },
+    "Gucci": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["GG Marmont", "Dionysus", "Jackie 1961", "Horsebit 1955", "Ophidia", "Ace|Tênis|Couro", "Rhyton|Tênis|Couro", "Cinto GG|Cinto|Couro"] },
+    "Prada": { categoria: "Bolsa", materiais: "Nylon e couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Re-Edition 2005", "Re-Nylon", "Galleria", "Cleo", "America's Cup|Tênis|Couro e tela", "Cloudbust|Tênis|Malha"] },
+    "Balenciaga": { categoria: "Tênis", materiais: "Couro e malha",
+        pontos: ["solado", "logotipo", "costura", "material", "numeração", "acabamento"],
+        modelos: ["Triple S", "Track", "Speed", "3XL", "Defender", "Runner", "Hourglass|Bolsa|Couro", "Le Cagole|Bolsa|Couro", "Moletom Logo|Moletom|Algodão"] },
+    "Dior": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Lady Dior", "Saddle", "Book Tote|Bolsa|Lona bordada", "Caro", "B23|Tênis|Lona", "B30|Tênis|Malha", "B27|Tênis|Couro"] },
     "Bottega Veneta": { categoria: "Bolsa", materiais: "Couro trançado",
-        pontos: ["material", "costura", "acabamento", "aviamentos", "etiqueta interna", "numeração"] },
+        pontos: ["material", "costura", "acabamento", "aviamentos", "etiqueta interna", "numeração"],
+        modelos: ["Jodie", "Cassette", "Andiamo", "Pouch", "Arco", "Puddle|Bota|Borracha"] },
     "Saint Laurent": { categoria: "Bolsa", materiais: "Couro",
-        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"] },
-    Burberry: { categoria: "Casaco", materiais: "Gabardine de algodão",
-        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"] },
-    Hermès: { categoria: "Bolsa", materiais: "Couro",
-        pontos: ["material", "costura", "acabamento", "aviamentos", "logotipo", "numeração"] },
-    Chanel: { categoria: "Bolsa", materiais: "Couro matelassê",
-        pontos: ["logotipo", "aviamentos", "costura", "material", "numeração", "etiqueta interna"] },
-    Fendi: { categoria: "Bolsa", materiais: "Couro e canvas",
-        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"] },
-    Versace: { categoria: "Camisa", materiais: "Seda",
-        pontos: ["logotipo", "etiqueta interna", "etiqueta de composição", "costura", "material", "estampa"] },
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Loulou", "Kate", "Sac de Jour", "Le 5 à 7", "Niki", "Envelope", "Court Classic|Tênis|Couro"] },
+    "Burberry": { categoria: "Casaco", materiais: "Gabardine de algodão",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Trench Kensington", "Trench Chelsea", "Check|Camisa|Algodão", "Cachecol Check|Cachecol|Cashmere"] },
+    "Hermès": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["material", "costura", "acabamento", "aviamentos", "logotipo", "numeração"],
+        modelos: ["Birkin", "Kelly", "Constance", "Picotin", "Evelyne", "Garden Party", "Oran|Sandália|Couro", "Chypre|Sandália|Couro", "Cinto H|Cinto|Couro"] },
+    "Chanel": { categoria: "Bolsa", materiais: "Couro matelassê",
+        pontos: ["logotipo", "aviamentos", "costura", "material", "numeração", "etiqueta interna"],
+        modelos: ["Classic Flap", "Boy", "2.55", "Chanel 22", "Wallet on Chain", "Deauville|Bolsa|Lona"] },
+    "Fendi": { categoria: "Bolsa", materiais: "Couro e canvas",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Baguette", "Peekaboo", "First", "Sunshine", "FF Logo|Moletom|Algodão"] },
+    "Versace": { categoria: "Camisa", materiais: "Seda",
+        pontos: ["logotipo", "etiqueta interna", "etiqueta de composição", "costura", "material", "estampa"],
+        modelos: ["Barocco|Camisa|Seda", "Medusa|Camiseta|Algodão", "Chain Reaction|Tênis|Malha", "La Medusa|Bolsa|Couro"] },
     "Stone Island": { categoria: "Jaqueta", materiais: "Nylon",
-        pontos: ["etiqueta interna", "logotipo", "aviamentos", "costura", "material", "numeração"] },
+        pontos: ["etiqueta interna", "logotipo", "aviamentos", "costura", "material", "numeração"],
+        modelos: ["Ghost Piece", "Soft Shell-R", "Crinkle Reps", "Membrana", "Moletom com badge|Moletom|Algodão", "Overshirt|Camisa|Algodão"] },
     "Off-White": { categoria: "Camiseta", materiais: "Algodão",
-        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"] },
-    Supreme: { categoria: "Moletom", materiais: "Algodão",
-        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"] },
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Arrows", "Diag", "Out of Office|Tênis|Couro", "Industrial Belt|Cinto|Lona", "Moletom Arrows|Moletom|Algodão"] },
+    "Supreme": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Box Logo", "Box Logo Tee|Camiseta|Algodão", "Arc Logo", "Boné Camp Cap|Boné|Algodão", "Shoulder Bag|Bolsa|Nylon"] },
     "Palm Angels": { categoria: "Moletom", materiais: "Algodão",
-        pontos: ["estampa", "etiqueta interna", "logotipo", "costura", "material", "acabamento"] },
-    Amiri: { categoria: "Calça", materiais: "Denim",
-        pontos: ["etiqueta interna", "logotipo", "aviamentos", "costura", "material", "acabamento"] },
-    Essentials: { categoria: "Moletom", materiais: "Algodão",
-        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"] },
-    Nike: { categoria: "Tênis", materiais: "Couro e malha",
-        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"] },
-    Jordan: { categoria: "Tênis", materiais: "Couro",
-        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"] },
-    Adidas: { categoria: "Tênis", materiais: "Couro e malha",
-        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração"] },
+        pontos: ["estampa", "etiqueta interna", "logotipo", "costura", "material", "acabamento"],
+        modelos: ["Logo", "Bear", "Track Jacket|Jaqueta|Poliéster", "Calça Track|Calça|Poliéster"] },
+    "Amiri": { categoria: "Calça", materiais: "Denim",
+        pontos: ["etiqueta interna", "logotipo", "aviamentos", "costura", "material", "acabamento"],
+        modelos: ["MX1|Calça|Denim", "Bones|Calça|Denim", "Skel Top|Tênis|Couro", "MA-1|Tênis|Couro", "Camiseta Logo|Camiseta|Algodão"] },
+    "Essentials": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Moletom com capuz", "Calça moletom|Calça|Algodão", "Camiseta|Camiseta|Algodão", "Bermuda|Bermuda|Algodão"] },
+    "Nike": { categoria: "Tênis", materiais: "Couro e malha",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Air Force 1", "Dunk Low", "SB Dunk", "Air Max 90", "Air Max 95", "Air Max 97", "Air Max Plus (TN)", "Vomero 5", "Cortez|Tênis|Couro", "Blazer Mid", "P-6000", "Tech Fleece|Moletom|Tech Fleece"] },
+    "Jordan": { categoria: "Tênis", materiais: "Couro",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Air Jordan 1 High", "Air Jordan 1 Mid", "Air Jordan 1 Low", "Air Jordan 3", "Air Jordan 4", "Air Jordan 5", "Air Jordan 6", "Air Jordan 11", "Air Jordan 12"] },
+    "Adidas": { categoria: "Tênis", materiais: "Couro e malha",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração"],
+        modelos: ["Samba", "Gazelle", "Campus 00s|Tênis|Camurça", "Superstar|Tênis|Couro", "Stan Smith|Tênis|Couro", "Forum Low|Tênis|Couro", "Handball Spezial|Tênis|Camurça", "SL 72", "Ultraboost|Tênis|Primeknit", "Adilette|Chinelo|Borracha"] },
     "New Balance": { categoria: "Tênis", materiais: "Camurça e malha",
-        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração"] },
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração"],
+        modelos: ["550|Tênis|Couro", "9060", "2002R", "530", "990", "1906R", "327", "574"] },
     "Arc'teryx": { categoria: "Jaqueta", materiais: "Gore-Tex",
-        pontos: ["etiqueta interna", "logotipo", "aviamentos", "costura", "material", "acabamento"] },
-    Carhartt: { categoria: "Jaqueta", materiais: "Lona de algodão",
-        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"] },
+        pontos: ["etiqueta interna", "logotipo", "aviamentos", "costura", "material", "acabamento"],
+        modelos: ["Beta LT", "Beta AR", "Alpha SV", "Atom|Jaqueta|Nylon com enchimento", "Mantis|Mochila|Nylon"] },
+    "Carhartt": { categoria: "Jaqueta", materiais: "Lona de algodão",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Detroit Jacket", "Active Jacket", "Gorro Watch|Gorro|Acrílico", "Calça Double Knee|Calça|Lona de algodão", "Chase|Moletom|Algodão"] },
+    "Yeezy": { categoria: "Tênis", materiais: "Primeknit",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Boost 350 V2", "Boost 700", "500", "Foam Runner|Sandália|EVA", "Slide|Chinelo|EVA"] },
+    "Vans": { categoria: "Tênis", materiais: "Lona e camurça",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Old Skool", "Sk8-Hi", "Authentic", "Knu Skool", "Slip-On", "Era"] },
+    "Converse": { categoria: "Tênis", materiais: "Lona",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Chuck 70", "Chuck Taylor All Star", "Run Star Hike", "One Star"] },
+    "Asics": { categoria: "Tênis", materiais: "Malha e couro sintético",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Gel-Kayano 14", "Gel-1130", "Gel-NYC", "GT-2160", "Gel-Lyte III", "Gel-Nimbus"] },
+    "Onitsuka Tiger": { categoria: "Tênis", materiais: "Couro",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Mexico 66", "Mexico 66 SD", "Tokuten"] },
+    "Puma": { categoria: "Tênis", materiais: "Camurça",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Suede", "Speedcat", "Palermo", "RS-X", "Mostro"] },
+    "Reebok": { categoria: "Tênis", materiais: "Couro",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Club C 85", "Classic Leather", "Instapump Fury"] },
+    "Salomon": { categoria: "Tênis", materiais: "Malha e TPU",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["XT-6", "XT-4", "ACS Pro", "Speedcross", "XA Pro 3D"] },
+    "On": { categoria: "Tênis", materiais: "Malha",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Cloud 5", "Cloudmonster", "Cloudtilt", "Cloudswift"] },
+    "Hoka": { categoria: "Tênis", materiais: "Malha",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Clifton", "Bondi", "Mafate Speed", "Speedgoat"] },
+    "Mizuno": { categoria: "Tênis", materiais: "Malha",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Wave Prophecy", "Wave Rider", "Wave Creation", "Wave Mujin"] },
+    "Veja": { categoria: "Tênis", materiais: "Couro",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["V-10", "Campo", "Esplar", "V-12"] },
+    "Common Projects": { categoria: "Tênis", materiais: "Couro",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Achilles Low", "Achilles High", "BBall"] },
+    "Alexander McQueen": { categoria: "Tênis", materiais: "Couro",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Oversized Sneaker", "Tread Slick", "Skull|Lenço|Seda"] },
+    "Christian Louboutin": { categoria: "Sapato", materiais: "Couro",
+        pontos: ["solado", "logotipo", "material", "costura", "numeração", "acabamento"],
+        modelos: ["Louis Junior Spikes|Tênis|Couro", "So Kate", "Pigalle", "Seavaste|Tênis|Couro"] },
+    "Birkenstock": { categoria: "Sandália", materiais: "Couro e cortiça",
+        pontos: ["solado", "logotipo", "material", "costura", "numeração", "acabamento"],
+        modelos: ["Arizona", "Boston|Babuche|Camurça", "Madrid", "Gizeh", "Eva|Sandália|EVA"] },
+    "Crocs": { categoria: "Babuche", materiais: "Croslite",
+        pontos: ["solado", "logotipo", "material", "costura", "numeração", "acabamento"],
+        modelos: ["Classic Clog", "Echo Clog", "Mega Crush"] },
+    "Timberland": { categoria: "Bota", materiais: "Nobuck",
+        pontos: ["solado", "logotipo", "material", "costura", "numeração", "acabamento"],
+        modelos: ["6-Inch Premium", "Euro Hiker", "3-Eye Classic|Sapato|Couro"] },
+    "Dr. Martens": { categoria: "Bota", materiais: "Couro",
+        pontos: ["solado", "logotipo", "material", "costura", "numeração", "acabamento"],
+        modelos: ["1460", "1461|Sapato|Couro", "Jadon", "2976 Chelsea", "Adrian|Sapato|Couro"] },
+    "UGG": { categoria: "Bota", materiais: "Pele de carneiro",
+        pontos: ["solado", "logotipo", "material", "costura", "numeração", "acabamento"],
+        modelos: ["Classic Mini", "Ultra Mini", "Tasman|Babuche|Camurça", "Tazz|Babuche|Camurça"] },
+    "Ferragamo": { categoria: "Sapato", materiais: "Couro",
+        pontos: ["solado", "logotipo", "material", "costura", "numeração", "acabamento"],
+        modelos: ["Vara", "Gancini", "Parigina"] },
+    "Givenchy": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Antigona", "4G", "Voyou", "Moletom 4G|Moletom|Algodão"] },
+    "Valentino": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Rockstud", "Roman Stud", "VLogo", "One Stud"] },
+    "Balmain": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "B-Bold|Tênis|Couro", "B-Buzz|Bolsa|Couro", "Jaqueta de botões|Jaqueta|Lã"] },
+    "Loewe": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Puzzle", "Hammock", "Flamenco", "Basket|Bolsa|Folha de palmeira", "Anagram|Camiseta|Algodão"] },
+    "Celine": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Triomphe", "Luggage", "Belt Bag", "Ava", "16"] },
+    "Miu Miu": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Wander", "Arcadie", "Aventure", "Beau"] },
+    "Goyard": { categoria: "Bolsa", materiais: "Canvas Goyardine",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Saint Louis", "Artois", "Anjou", "Saigon", "Saint Sulpice|Carteira|Canvas Goyardine"] },
+    "Dolce & Gabbana": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["DG Logo", "Sicily|Bolsa|Couro", "Portofino|Tênis|Couro"] },
+    "Giorgio Armani": { categoria: "Camisa", materiais: "Algodão",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Emporio Armani", "Armani Exchange", "EA7"] },
+    "Moschino": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Teddy Bear", "Logo", "Couture"] },
+    "Kenzo": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Tiger", "Boke Flower", "Kenzo Paris"] },
+    "Maison Margiela": { categoria: "Tênis", materiais: "Couro",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Tabi|Bota|Couro", "Replica", "GAT", "5AC|Bolsa|Couro", "Glam Slam|Bolsa|Couro"] },
+    "Rick Owens": { categoria: "Tênis", materiais: "Couro",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Geobasket", "Ramones", "DRKSHDW", "Jumbo Lace"] },
+    "Thom Browne": { categoria: "Camisa", materiais: "Algodão",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["4-Bar", "Oxford", "Cardigan 4-Bar|Cardigã|Lã"] },
+    "Jacquemus": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Le Chiquito", "Le Bambino", "Le Grand Bambino", "Camiseta Logo|Camiseta|Algodão"] },
+    "Ami Paris": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Ami de Coeur", "Camiseta Ami de Coeur|Camiseta|Algodão", "Cardigã|Cardigã|Lã"] },
+    "Acne Studios": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Face", "Logo", "Cachecol|Cachecol|Lã"] },
+    "Lanvin": { categoria: "Tênis", materiais: "Couro",
+        pontos: ["solado", "entressola", "etiqueta interna", "logotipo", "costura", "numeração", "acabamento"],
+        modelos: ["Curb", "Clay"] },
+    "Coach": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Tabby", "Pillow Tabby", "Rogue", "Willow"] },
+    "Michael Kors": { categoria: "Bolsa", materiais: "Couro saffiano",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Jet Set", "Hamilton", "Mercer", "Voyager"] },
+    "Tory Burch": { categoria: "Bolsa", materiais: "Couro",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "numeração"],
+        modelos: ["Fleming", "Kira", "Ella", "Miller|Sandália|Couro"] },
+    "Karl Lagerfeld": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Ikonik", "Colab x Puma|Camisa|Algodão", "K/Signature|Bolsa|Couro"] },
+    "Hugo Boss": { categoria: "Camisa", materiais: "Algodão",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["BOSS", "HUGO", "Polo|Polo|Piquet"] },
+    "Fear of God": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Eternal", "Main Line", "Athletics|Tênis|Couro"] },
+    "Stüssy": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["World Tour", "8 Ball", "Basic Logo", "Moletom Logo|Moletom|Algodão"] },
+    "Bape": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Shark Hoodie", "Ape Head", "1st Camo", "Bapesta|Tênis|Couro"] },
+    "Palace": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Tri-Ferg", "Moletom Tri-Ferg|Moletom|Algodão"] },
+    "Corteiz": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Alcatraz", "Guerillaz", "Calça cargo|Calça|Algodão", "Moletom Alcatraz|Moletom|Algodão"] },
+    "Trapstar": { categoria: "Jaqueta", materiais: "Nylon",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Irongate", "Shooters", "Decoded", "Conjunto moletom|Moletom|Algodão"] },
+    "Gallery Dept.": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Calça Flare|Calça|Denim", "Boné Logo|Boné|Algodão"] },
+    "Rhude": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Bermuda|Bermuda|Algodão"] },
+    "Chrome Hearts": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Horseshoe", "Cross", "Boné Trucker|Boné|Algodão e tela", "Moletom|Moletom|Algodão"] },
+    "Kith": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Box Logo", "Classic Logo"] },
+    "Represent": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Owners Club", "Logo"] },
+    "Hellstar": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Moletom|Moletom|Algodão"] },
+    "Sp5der": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Web", "Logo"] },
+    "Denim Tears": { categoria: "Calça", materiais: "Denim",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Cotton Wreath", "Moletom Cotton Wreath|Moletom|Algodão"] },
+    "Broken Planet": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Calça moletom|Calça|Algodão"] },
+    "Aimé Leon Dore": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Boné|Boné|Lã"] },
+    "Anti Social Social Club": { categoria: "Moletom", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo"] },
+    "Vlone": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Big V", "Friends"] },
+    "Diesel": { categoria: "Calça", materiais: "Denim",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["1DR|Bolsa|Couro", "D-Logo", "Jeans"] },
+    "Lacoste": { categoria: "Polo", materiais: "Piquet de algodão",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["L.12.12", "Slim Fit", "Carnaby|Tênis|Couro"] },
+    "Tommy Hilfiger": { categoria: "Polo", materiais: "Piquet de algodão",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Flag", "Monogram", "Jaqueta|Jaqueta|Nylon"] },
+    "Calvin Klein": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Monogram", "Jeans|Calça|Denim", "Cueca|Roupa íntima|Algodão"] },
+    "The North Face": { categoria: "Jaqueta", materiais: "Nylon e penas",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Nuptse 1996", "Denali|Jaqueta|Fleece", "McMurdo", "Himalayan"] },
+    "Canada Goose": { categoria: "Jaqueta", materiais: "Arctic Tech e penas",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Expedition", "Chilliwack", "Langford", "Crofton"] },
+    "C.P. Company": { categoria: "Jaqueta", materiais: "Nylon",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Goggle", "Lens", "Moletom Lens|Moletom|Algodão"] },
+    "Patagonia": { categoria: "Jaqueta", materiais: "Fleece",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Retro-X", "Better Sweater", "Down Sweater|Jaqueta|Nylon e penas"] },
+    "Barbour": { categoria: "Jaqueta", materiais: "Algodão encerado",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Bedale", "Beaufort", "International"] },
+    "Ray-Ban": { categoria: "Óculos", materiais: "Acetato",
+        pontos: ["logotipo", "material", "acabamento", "numeração", "embalagem"],
+        modelos: ["Wayfarer", "Aviador|Óculos|Metal", "Clubmaster", "Round|Óculos|Metal"] },
+    "Oakley": { categoria: "Óculos", materiais: "O Matter",
+        pontos: ["logotipo", "material", "acabamento", "numeração", "embalagem"],
+        modelos: ["Juliet|Óculos|Metal", "Radar EV", "Holbrook", "Sutro"] },
+    "Goorin Bros": { categoria: "Boné", materiais: "Algodão e tela",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "acabamento"],
+        modelos: ["Stallion", "Animal Farm Trucker", "The Cock", "The Wolf"] },
+    "New Era": { categoria: "Boné", materiais: "Lã",
+        pontos: ["logotipo", "aviamentos", "etiqueta interna", "costura", "material", "acabamento"],
+        modelos: ["59FIFTY", "9FORTY", "9FIFTY"] },
+    "Osklen": { categoria: "Sapatênis", materiais: "Couro",
+        pontos: ["solado", "logotipo", "material", "costura", "numeração", "acabamento"],
+        modelos: ["Bossanova", "Riva", "Camiseta|Camiseta|Algodão"] },
+    "Reserva": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Pica-Pau", "Polo|Polo|Piquet de algodão"] },
+    "Approve": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Moletom|Moletom|Algodão"] },
+    "Pace": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Moletom|Moletom|Algodão"] },
+    "Baw Clothing": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Moletom|Moletom|Algodão"] },
+    "High Company": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Moletom|Moletom|Algodão"] },
+    "Sufgang": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Calça|Calça|Algodão"] },
+    "Piet": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Moletom|Moletom|Algodão"] },
+    "Class": { categoria: "Camiseta", materiais: "Algodão",
+        pontos: ["estampa", "etiqueta interna", "etiqueta de composição", "logotipo", "costura", "material"],
+        modelos: ["Logo", "Moletom|Moletom|Algodão"] },
+    "Aramis": { categoria: "Camisa", materiais: "Algodão",
+        pontos: ["etiqueta interna", "etiqueta de composição", "logotipo", "aviamentos", "costura", "material"],
+        modelos: ["Social", "Polo|Polo|Piquet de algodão"] },
 };
 async function comprimirImagem(file, max = 1600, q = 0.82) {
     const dataUrl = await new Promise((res, rej) => {
@@ -19029,8 +19324,36 @@ const inputStyle = {
     border: "none", borderBottom: `1px solid ${HAIR}`, borderRadius: 0,
     padding: "9px 0", width: "100%", outline: "none",
 };
-const Entrada = (props) => (React.createElement("input", { ...props, style: { ...inputStyle, ...(props.style || {}) }, onFocus: (e) => (e.target.style.borderBottomColor = INK), onBlur: (e) => (e.target.style.borderBottomColor = HAIR) }));
+const Entrada = (props) => (React.createElement("input", { ...props, style: { ...inputStyle, ...(props.style || {}) }, onFocus: (e) => (e.target.style.borderBottomColor = INK), onBlur: (e) => { e.target.style.borderBottomColor = HAIR; if (props.onBlur) props.onBlur(e); } }));
 const Area = (props) => (React.createElement("textarea", { ...props, rows: props.rows || 3, style: { ...inputStyle, resize: "vertical", ...(props.style || {}) }, onFocus: (e) => (e.target.style.borderBottomColor = INK), onBlur: (e) => (e.target.style.borderBottomColor = HAIR) }));
+/* atalhos com limite: mostra os primeiros e um botão para ver todos */
+function OpcoesLimite({ lista, limite = 10, ...resto }) {
+    const [todas, setTodas] = useState(false);
+    const curta = !todas && lista.length > limite + 2;
+    return (React.createElement(React.Fragment, null,
+        React.createElement(Opcoes, { ...resto, lista: curta ? lista.slice(0, limite) : lista }),
+        lista.length > limite + 2 && (React.createElement("button", { type: "button", onClick: () => setTodas((v) => !v), style: { ...pilula(false), marginTop: 8, borderStyle: "dashed" } }, todas ? "Mostrar menos" : `Ver todas (${lista.length})`))));
+}
+/* "Nome|Categoria|Materiais" -> partes */
+const lerModelo = (t) => {
+    const [nome, categoria, materiais] = String(t).split("|");
+    return { nome, categoria: categoria || "", materiais: materiais || "" };
+};
+const igualSemAcento = (a, b) => semAcento(a).toLowerCase().trim() === semAcento(b).toLowerCase().trim();
+/* frases prontas para a observação do parecer */
+const FRASES = {
+    autentico: [
+        "Peça confere com o padrão de fábrica em todos os pontos analisados.",
+        "Sinais de uso compatíveis com o estado informado.",
+        "Acompanha caixa e etiquetas originais.",
+        "Análise feita sem a embalagem original.",
+    ],
+    inautentico: [
+        "Divergências incompatíveis com o padrão de fábrica da marca.",
+        "Etiquetas e acabamento fora do padrão original.",
+        "Recomendamos não comercializar a peça como original.",
+    ],
+};
 function Opcoes({ lista, ativo, onEscolher, multi }) {
     const marcado = (o) => (multi ? (ativo || []).includes(o) : ativo === o);
     return (React.createElement("div", { className: "flex flex-wrap gap-2 mt-3" }, lista.map((o) => {
@@ -19346,6 +19669,23 @@ function App() {
             setAviso(e.message || "Não foi possível carregar as fotos.");
         }
     }, [form.fotos.length]);
+    /* colar foto (Ctrl+V ou Cmd+V) na tela de emitir: entra direto nas fotos */
+    const addFotosRef = useRef(addFotos);
+    addFotosRef.current = addFotos;
+    useEffect(() => {
+        if (aba !== "emitir")
+            return;
+        const colar = (e) => {
+            const arqs = Array.from((e.clipboardData && e.clipboardData.files) || []).filter((x) => /^image\//.test(x.type));
+            if (!arqs.length)
+                return;
+            e.preventDefault();
+            addFotosRef.current(arqs);
+            setAviso(arqs.length === 1 ? "Foto colada." : `${arqs.length} fotos coladas.`);
+        };
+        document.addEventListener("paste", colar);
+        return () => document.removeEventListener("paste", colar);
+    }, [aba]);
     /* Guarda o certificado no arquivo. auto = chamado ao baixar, copiar ou enviar. */
     const ultimoSalvo = useRef("");
     const arquivar = async (auto) => {
@@ -19465,6 +19805,30 @@ function App() {
         }
         catch {
             setAviso("Não foi possível gravar o PDF.");
+        }
+        arquivarDepois();
+    };
+    /* Celular: manda o PDF e a mensagem pela folha de compartilhar (WhatsApp, e-mail...) */
+    const podeCompartilhar = useMemo(() => {
+        try {
+            return !!(navigator.share && navigator.canShare &&
+                navigator.canShare({ files: [new File([new Uint8Array(4)], "t.pdf", { type: "application/pdf" })] }));
+        }
+        catch {
+            return false;
+        }
+    }, []);
+    const enviarPdf = async () => {
+        if (!imagem)
+            return;
+        const arq = new File([pdfDoForm()], arquivoPdf, { type: "application/pdf" });
+        try {
+            await navigator.share({ files: [arq], text: textoEnvio() });
+        }
+        catch (e) {
+            if (e && e.name === "AbortError")
+                return;
+            baixar(arq, arquivoPdf, "application/pdf");
         }
         arquivarDepois();
     };
@@ -19596,8 +19960,59 @@ function App() {
         setAviso("Novo número gerado com os mesmos dados da peça.");
     };
     /* ---- Preset de marca ---- */
+    /* último certificado do arquivo que combina com o filtro (o índice já vem do mais novo ao mais antigo) */
+    const doHistorico = async (filtro) => {
+        const r = indice.find(filtro);
+        return r ? await lerCert(r.id) : null;
+    };
+    /* marca sem atalho pronto, mas já usada: repete o que foi feito da última vez */
+    const lembrarMarca = async (marca) => {
+        const c = await doHistorico((x) => igualSemAcento(x.marca || "", marca));
+        if (!c)
+            return;
+        setForm((f) => (f.marca !== marca ? f : {
+            ...f,
+            categoria: f.categoria || c.categoria || "",
+            materiais: f.materiais || c.materiais || "",
+            pontos: f.veredito === "inautentico" || c.veredito === "inautentico" || (f.pontos || []).length ? f.pontos : (c.pontos || []),
+        }));
+    };
+    /* modelo escolhido: categoria e material do modelo; se já foi certificado antes, repete os pontos */
+    const escolherModelo = async (t) => {
+        const m = lerModelo(t);
+        const tirar = form.modelo === m.nome;
+        setForm((f) => (tirar ? { ...f, modelo: "" } : {
+            ...f,
+            modelo: m.nome,
+            categoria: m.categoria || f.categoria,
+            materiais: m.materiais || f.materiais,
+        }));
+        if (tirar)
+            return;
+        const c = await doHistorico((x) => igualSemAcento(x.marca || "", form.marca) && igualSemAcento(x.modelo || "", m.nome));
+        if (c)
+            setForm((f) => (f.modelo !== m.nome ? f : {
+                ...f,
+                categoria: c.categoria || f.categoria,
+                materiais: c.materiais || f.materiais,
+                pontos: f.veredito === "inautentico" || c.veredito === "inautentico" ? f.pontos : (c.pontos || f.pontos),
+            }));
+    };
+    /* marca digitada à mão que existe na lista: aplica como se tivesse tocado */
+    const conferirMarcaDigitada = () => {
+        const t = form.marca.trim();
+        if (!t)
+            return;
+        const certa = Object.keys(PRESETS).find((m) => igualSemAcento(m, t));
+        if (certa && certa !== form.marca)
+            aplicarPreset(certa);
+        else if (!certa)
+            lembrarMarca(t);
+    };
     const aplicarPreset = (marca) => {
         const p = PRESETS[marca];
+        if (!p)
+            lembrarMarca(marca);
         setForm((f) => ({
             ...f,
             marca,
@@ -19639,6 +20054,28 @@ function App() {
             return { lista: todas.filter((m) => semAcento(m).toLowerCase().includes(q)).slice(0, 12), total: todas.length, busca: true };
         return { lista: todasMarcas ? todas : todas.slice(0, 10), total: todas.length, busca: false };
     }, [indice, form.marca, todasMarcas]);
+    /* modelos da marca: os que você já certificou primeiro, depois os conhecidos */
+    const modelosDaMarca = useMemo(() => {
+        const marca = form.marca.trim();
+        const p = Object.keys(PRESETS).find((m) => igualSemAcento(m, marca));
+        const conhecidos = p ? PRESETS[p].modelos || [] : [];
+        const cont = {};
+        if (marca)
+            indice.forEach((c) => { if (c.modelo && igualSemAcento(c.marca || "", marca)) cont[c.modelo] = (cont[c.modelo] || 0) + 1; });
+        const usados = Object.keys(cont).sort((a, b) => cont[b] - cont[a]);
+        /* o que já foi certificado vem antes, mantendo a categoria e o material do catálogo */
+        const usadosK = usados.map((u) => conhecidos.find((k) => igualSemAcento(lerModelo(k).nome, u)) || u);
+        const lista = [...usadosK, ...conhecidos.filter((k) => !usadosK.includes(k))];
+        const base = lista.length ? lista : MODELOS;
+        const q = semAcento(form.modelo).toLowerCase().trim();
+        const exato = base.some((k) => igualSemAcento(lerModelo(k).nome, form.modelo));
+        return q && !exato ? base.filter((k) => semAcento(lerModelo(k).nome).toLowerCase().includes(q)) : base;
+    }, [indice, form.marca, form.modelo]);
+    const categoriasOrdem = useMemo(() => {
+        const cont = {};
+        indice.forEach((c) => { if (c.categoria) cont[c.categoria] = (cont[c.categoria] || 0) + 1; });
+        return [...new Set([...Object.keys(cont).filter((c) => CATEGORIAS.includes(c)).sort((a, b) => cont[b] - cont[a]), ...CATEGORIAS])];
+    }, [indice]);
     /* arquivo filtrado pela busca (número, marca, modelo ou titular) */
     const indiceVisivel = useMemo(() => {
         const q = semAcento(busca).toLowerCase().trim();
@@ -19986,15 +20423,15 @@ function App() {
                             } }, "Cancelar transfer\u00EAncia"))),
                     React.createElement(Secao, { id: "peca", numero: 1, titulo: "Pe\u00E7a", resumo: [form.marca, form.modelo, form.categoria, form.titular].filter(Boolean).join(" · ") || "Marca, modelo, categoria e titular", alerta: !!form.marca.trim(), aberta: passo === "peca", onToggle: () => setPasso((p) => (p === "peca" ? "" : "peca")), proximo: () => irPara("fotos") },
                         React.createElement(Campo, { label: "Marca", dica: marcas.busca ? (marcas.lista.length ? "Toque na marca para preencher categoria, material e pontos de praxe" : "Marca nova: siga digitando normalmente") : "Digite para buscar. As mais usadas aparecem primeiro" },
-                            React.createElement(Entrada, { value: form.marca, onChange: set("marca"), placeholder: "Buscar ou digitar a marca", autoComplete: "off" }),
+                            React.createElement(Entrada, { value: form.marca, onChange: set("marca"), onBlur: conferirMarcaDigitada, placeholder: "Buscar ou digitar a marca", autoComplete: "off" }),
                             React.createElement(Opcoes, { lista: marcas.lista, ativo: form.marca, onEscolher: aplicarPreset }),
                             !marcas.busca && marcas.total > 10 && (React.createElement("button", { type: "button", onClick: () => setTodasMarcas((v) => !v), style: { ...pilula(false), marginTop: 8, borderStyle: "dashed" } }, todasMarcas ? "Mostrar menos" : `Ver todas (${marcas.total})`))),
-                        React.createElement(Campo, { label: "Modelo" },
-                            React.createElement(Entrada, { value: form.modelo, onChange: set("modelo"), placeholder: "Air Force 1" }),
-                            React.createElement(Opcoes, { lista: MODELOS, ativo: form.modelo, onEscolher: (o) => setForm((f) => ({ ...f, modelo: f.modelo === o ? "" : o })) })),
+                        React.createElement(Campo, { label: "Modelo", dica: modelosDaMarca !== MODELOS && form.marca.trim() ? `Modelos de ${form.marca.trim()}: tocar preenche categoria e material` : undefined },
+                            React.createElement(Entrada, { value: form.modelo, onChange: set("modelo"), placeholder: "Air Force 1", autoComplete: "off" }),
+                            React.createElement(OpcoesLimite, { key: form.marca, limite: 12, lista: modelosDaMarca.map((k) => lerModelo(k).nome), ativo: form.modelo, onEscolher: (o) => escolherModelo(modelosDaMarca.find((k) => lerModelo(k).nome === o) || o) })),
                         React.createElement(Campo, { label: "Categoria" },
                             React.createElement(Entrada, { value: form.categoria, onChange: set("categoria"), placeholder: "T\u00EAnis" }),
-                            React.createElement(Opcoes, { lista: CATEGORIAS, ativo: form.categoria, onEscolher: (o) => setForm((f) => ({ ...f, categoria: f.categoria === o ? "" : o })) })),
+                            React.createElement(OpcoesLimite, { limite: 10, lista: form.categoria && !CATEGORIAS.includes(form.categoria) ? categoriasOrdem.filter((c) => semAcento(c).toLowerCase().includes(semAcento(form.categoria).toLowerCase())) : categoriasOrdem, ativo: form.categoria, onEscolher: (o) => setForm((f) => ({ ...f, categoria: f.categoria === o ? "" : o })) })),
                         React.createElement(Campo, { label: "Materiais e cor" },
                             React.createElement(Entrada, { value: form.materiais, onChange: set("materiais"), placeholder: "Couro branco, detalhes em preto" })),
                         React.createElement(Campo, { label: "Estado de conserva\u00E7\u00E3o" },
@@ -20008,7 +20445,7 @@ function App() {
                             React.createElement("input", { id: "fotos", type: "file", accept: "image/png,image/jpeg,image/webp,image/*", multiple: true, style: { display: "none" }, onChange: (e) => { addFotos(e.target.files); e.target.value = ""; } }),
                             React.createElement("label", { htmlFor: "fotos", style: { ...pilula(true), display: "inline-flex", alignItems: "center", padding: "12px 22px", fontSize: 14 } }, "Selecionar fotos"),
                             React.createElement("div", { style: { fontSize: 12.5, color: MUTED, marginTop: 12, lineHeight: 1.6 } },
-                                "Arraste v\u00E1rias de uma vez ou selecione em bloco \u2014 no computador, segure Shift ou Ctrl; no celular, toque em cada foto antes de confirmar.",
+                                "Arraste v\u00E1rias de uma vez, cole com Ctrl+V ou selecione em bloco \u2014 no celular, toque em cada foto antes de confirmar.",
                                 React.createElement("br", null),
                                 "At\u00E9 8 imagens \u00B7 ",
                                 form.fotos.length,
@@ -20063,7 +20500,12 @@ function App() {
                                     padding: "10px 0 0", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3,
                                 } }, "Limpar sele\u00E7\u00E3o"))),
                         React.createElement(Campo, { label: "Observa\u00E7\u00E3o do parecer", dica: "Opcional \u2014 o que os pontos acima n\u00E3o cobrem" },
-                            React.createElement(Area, { value: form.observacoes, onChange: set("observacoes"), rows: 2, placeholder: "Pe\u00E7a confere com o padr\u00E3o de f\u00E1brica em todos os pontos analisados." })),
+                            React.createElement(Area, { value: form.observacoes, onChange: set("observacoes"), rows: 2, placeholder: "Toque numa frase pronta ou escreva" }),
+                            React.createElement(Opcoes, { multi: true, lista: FRASES[form.veredito] || FRASES.autentico, ativo: (FRASES[form.veredito] || FRASES.autentico).filter((t) => (form.observacoes || "").includes(t)), onEscolher: (t) => setForm((f) => {
+                                    const atual = f.observacoes || "";
+                                    const novo = atual.includes(t) ? atual.replace(t, "") : `${atual} ${t}`;
+                                    return { ...f, observacoes: novo.replace(/\s{2,}/g, " ").trim() };
+                                }) })),
                         React.createElement("div", { className: "grid grid-cols-2 gap-4" },
                             React.createElement(Campo, { label: "Data de emiss\u00E3o" },
                                 React.createElement(Entrada, { type: "date", value: form.emissao, onChange: set("emissao") })),
@@ -20115,7 +20557,8 @@ function App() {
                             boxShadow: "0 18px 40px -24px rgba(13,13,12,.35)",
                         } }, imagem ? (React.createElement("img", { src: imagem, alt: "Certificado de autenticidade", style: { width: "100%", height: "auto", display: "block", borderRadius: 6 } })) : (React.createElement("div", { style: { padding: 60, textAlign: "center", color: MUTED, fontSize: 13 } }, "Preparando a imagem\u2026"))),
                     React.createElement("div", { className: "flex flex-wrap gap-3 mt-4", style: { maxWidth: 560 } },
-                        React.createElement(Botao, { onClick: baixarPdf, disabled: !imagem }, pasta ? "Gravar o PDF" : "Baixar o PDF"),
+                        podeCompartilhar && React.createElement(Botao, { onClick: enviarPdf, disabled: !imagem }, "Enviar o PDF"),
+                        React.createElement(Botao, { variante: podeCompartilhar ? "linha" : "solido", onClick: baixarPdf, disabled: !imagem }, pasta ? "Gravar o PDF" : "Baixar o PDF"),
                         React.createElement(Botao, { variante: "linha", href: imagem || undefined, download: `${form.id}.jpg`, disabled: !imagem, onClick: () => arquivarDepois() }, "Baixar imagem"),
                         React.createElement(Botao, { variante: "linha", onClick: copiarImagem, disabled: !imagem }, "Copiar imagem")),
                     React.createElement("div", { className: "flex flex-wrap gap-3 mt-4", style: { maxWidth: 560 } },
@@ -20129,8 +20572,12 @@ function App() {
                         " \u00E9 o certificado completo.")),
                 /* barra fixa no celular: ver e baixar sem rolar a tela */
                 React.createElement("div", { className: "lg-barra" },
-                    React.createElement(Botao, { variante: "linha", onClick: () => irPara("previa") }, "Ver certificado"),
-                    React.createElement(Botao, { onClick: baixarPdf, disabled: !imagem }, pasta ? "Gravar PDF" : "Baixar PDF")))),
+                    doArquivo && !importado
+                        ? React.createElement(Botao, { variante: "linha", onClick: () => { novo(); window.scrollTo({ top: 0, behavior: "smooth" }); } }, "Pr\u00F3ximo")
+                        : React.createElement(Botao, { variante: "linha", onClick: () => irPara("previa") }, "Ver certificado"),
+                    podeCompartilhar
+                        ? React.createElement(Botao, { onClick: enviarPdf, disabled: !imagem }, "Enviar PDF")
+                        : React.createElement(Botao, { onClick: baixarPdf, disabled: !imagem }, pasta ? "Gravar PDF" : "Baixar PDF")))),
             aba === "arquivo" && (React.createElement("div", { className: "lg-cartao", style: { overflow: "hidden" } },
                 React.createElement("div", { className: "px-6 py-5", style: { borderBottom: `1px solid ${HAIR}` } },
                     React.createElement("div", { className: "flex items-baseline justify-between gap-4", style: { flexWrap: "wrap" } },
