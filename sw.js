@@ -46,7 +46,10 @@ self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;
   /* só cuida dos arquivos do próprio aplicativo */
-  if (new URL(req.url).origin !== self.location.origin) return;
+  var url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  /* o Portal Legitt (pasta portal/) tem o próprio service worker */
+  if (url.pathname.indexOf('/portal/') !== -1) return;
 
   e.respondWith(new Promise(function (ok) {
     var respondeu = false;
