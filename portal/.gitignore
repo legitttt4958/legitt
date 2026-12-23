@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-demo/
+*.local
+.env.development.local
+supabase/.temp/
+supabase/.branches/
+supabase/functions/.env
+test-results/

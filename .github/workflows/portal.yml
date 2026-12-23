@@ -1,0 +1,54 @@
+# Publica a prévia do Portal Legitt em legitttt4958.github.io/legitt/portal/
+# O código fica no ramo "portal"; o resultado montado vai para a pasta portal/
+# do ramo main, que o GitHub Pages já publica. O app atual não é tocado.
+name: Portal (prévia)
+
+on:
+  push:
+    branches: [portal]
+    paths: ["portal/**", ".github/workflows/portal.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: portal-publicar
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+
+      - name: Instalar
+        working-directory: portal
+        run: npm ci --ignore-scripts
+
+      - name: Montar
+        working-directory: portal
+        run: npm run build
+
+      - name: Publicar em main/portal
+        run: |
+          git fetch origin main
+          git worktree add --detach ../site origin/main
+          rm -rf ../site/portal
+          mkdir -p ../site/portal
+          cp -r portal/dist/. ../site/portal/
+          cd ../site
+          git add -A portal
+          if git diff --cached --quiet; then
+            echo "Nada mudou no portal."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Atualiza a prévia do Portal Legitt"
+          git push origin HEAD:main
