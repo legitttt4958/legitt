@@ -239,7 +239,7 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
       <header className="topo">
         <div className="topo__linha">
           <a className="topo__marca" href={link("dashboard")} aria-label="Portal Legitt, início">
-            <Logo altura={26} rotulo="legitt" />
+            <Logo altura={22} rotulo="legitt" />
             <span className="topo__titulo so-computador">Portal do Autenticador</span>
           </a>
           <button className="topo__busca so-computador" onClick={() => setBusca(true)}>

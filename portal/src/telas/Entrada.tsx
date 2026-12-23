@@ -12,7 +12,7 @@ function Moldura({ titulo, texto, children, rodape }: { titulo: string; texto?: 
     <main className="entrada-pagina" id="conteudo">
       <div className="entrada-caixa">
         <div className="entrada-marca">
-          <Logo altura={44} rotulo="legitt" />
+          <Logo altura={38} rotulo="legitt" />
           <p className="slogan">{SLOGAN}</p>
         </div>
         <div className="coluna" style={{ gap: 6 }}>
