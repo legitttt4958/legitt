@@ -20595,6 +20595,7 @@ function App() {
                     React.createElement("div", { className: "flex items-center gap-2 mt-4", style: { flexWrap: "wrap" } },
                         React.createElement(Botao, { variante: "linha", onClick: baixarLote, disabled: !indice.length || !!lote }, pasta ? "Regravar todos" : "Baixar todos em PDF"),
                         React.createElement(Botao, { variante: "linha", onClick: exportarCsv, disabled: !indice.length }, "Planilha"),
+                        React.createElement(Botao, { variante: "linha", onClick: () => { window.location.href = "./portal/#/administracao?secao=trazer"; }, title: "Abre o Portal Legitt aqui mesmo, para levar os certificados deste aparelho" }, "Levar ao Portal"),
                         React.createElement("span", { style: { width: 1, height: 22, background: HAIR, margin: "0 6px" } }),
                         React.createElement("button", { onClick: exportarChave, title: "Guarde uma c\u00F3pia fora deste aparelho", style: {
                                 fontSize: 10, letterSpacing: ".16em", textTransform: "uppercase",
