@@ -1,0 +1,543 @@
+// Autenticações: arquivo de certificados, emissão e envio por e-mail.
+// O desenho é o do aplicativo atual (src/certificado/desenho.js), sem mudança.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { usePortal, useCarregar } from "../app/contexto";
+import { link, type Rota } from "../app/rota";
+import {
+  Botao, Campo, Carregando, Cartao, ErroTela, Etiqueta, Faixa, Janela, Selecao, Tabela, Vazio, useTorrada, type Coluna,
+} from "../ui/componentes";
+import { Icone } from "../ui/Icone";
+import type { Certificado, PedidoCertificado, Veredito } from "../dados/tipos";
+import {
+  CATEGORIAS, CONSERVACAO, IRREGULARIDADES, METODOS, MODELOS, PONTOS, PRESETS, RESPONSAVEIS,
+  addMeses, baixar, comprimirImagem, fmtData, hoje, type FotoCert,
+} from "../certificado/desenho";
+import {
+  bytesParaBase64, imagemEmAlta, imagemGuardadaComoDataUrl, imagemParaGuardar, paraDesenho, pdfDaImagem, semPrefixo,
+} from "../certificado/arquivos";
+import { CabecaPagina } from "./Abas";
+
+const MAX_FOTOS = 6;
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const NOME_VEREDITO: Record<Veredito, string> = { autentico: "Autêntico", inautentico: "Não autêntico" };
+
+export function Autenticacoes({ rota }: { rota: Rota }) {
+  const { perfil } = usePortal();
+  const podeEmitir = perfil.papel === "admin" || perfil.papel === "autenticador";
+  if (rota.params.has("novo") && podeEmitir) return <Emissao />;
+  return <Arquivo rota={rota} podeEmitir={podeEmitir} />;
+}
+
+// ============================================================================
+// Arquivo de certificados
+// ============================================================================
+function Arquivo({ rota, podeEmitir }: { rota: Rota; podeEmitir: boolean }) {
+  const { api, perfil } = usePortal();
+  const [termo, setTermo] = useState("");
+  const [busca, setBusca] = useState("");
+  const [veredito, setVeredito] = useState<Veredito | "">("");
+  useEffect(() => { const t = setTimeout(() => setBusca(termo), 250); return () => clearTimeout(t); }, [termo]);
+  const lista = useCarregar(() => api.certificados({ termo: busca, veredito }), [api, busca, veredito]);
+  const aberto = rota.params.get("id");
+  const fechar = useCallback(() => { window.location.hash = link("autenticacoes").slice(1); }, []);
+
+  const colunas: Coluna<Certificado>[] = [
+    { titulo: "Certificado", principal: true, celula: (c) => (
+      <span className="coluna" style={{ gap: 2 }}>
+        <span className="mono">{c.id}</span>
+        <span className="pequeno secundario">{[c.marca, c.modelo || c.categoria].filter(Boolean).join(" · ") || "Sem marca"}</span>
+      </span>) },
+    { titulo: "Titular", celula: (c) => c.titular || "—" },
+    { titulo: "Parecer", celula: (c) => <Etiqueta tom={c.veredito === "autentico" ? "ok" : "erro"}>{NOME_VEREDITO[c.veredito]}</Etiqueta> },
+    { titulo: "Emissão", celula: (c) => fmtData(c.emissao) },
+    { titulo: "Entrega", celula: (c) => c.enviado_em ? <span className="pequeno">E-mail enviado</span> : <span className="pequeno secundario">{c.origem === "importado" ? "Do aplicativo" : "Não enviado"}</span> },
+    { titulo: "Abrir", acoes: true, celula: (c) => <a className="botao botao--pequeno" href={link("autenticacoes", { id: c.id })} aria-label={`Abrir ${c.id}`}>Abrir</a> },
+  ];
+
+  return (
+    <>
+      <CabecaPagina
+        titulo="Autenticações"
+        texto={perfil.papel === "loja" ? "Certificados das peças da sua loja." : "Arquivo completo de certificados."}
+        acoes={podeEmitir ? <a className="botao botao--principal" href={link("autenticacoes", { novo: "1" })}><Icone nome="nova" tamanho={18} />Emitir certificado</a> : undefined}
+      />
+      <div className="coluna">
+        <Campo rotulo="Buscar certificado" ocultarRotulo type="search" placeholder="Buscar por número, código, marca ou titular" value={termo} onChange={(e) => setTermo(e.target.value)} />
+        <div className="chips" role="group" aria-label="Filtrar por parecer">
+          {([["", "Todos"], ["autentico", "Autênticos"], ["inautentico", "Não autênticos"]] as const).map(([id, nome]) => (
+            <button key={id} className="chip" aria-pressed={veredito === id} onClick={() => setVeredito(id)}>{nome}</button>
+          ))}
+        </div>
+      </div>
+      {lista.carregando && !lista.dados ? <Carregando linhas={4} />
+        : lista.erro ? <ErroTela texto={lista.erro} tentar={lista.recarregar} />
+          : lista.dados!.length === 0
+            ? (busca || veredito
+              ? <Vazio icone="busca" titulo="Nenhum certificado encontrado" texto="Confira o que foi digitado ou limpe o filtro." />
+              : <Vazio icone="selo" titulo="Nenhum certificado no portal ainda"
+                  texto={podeEmitir ? "Emita o primeiro certificado ou traga os do aplicativo atual (Administração › Trazer do aplicativo)." : "Os certificados aparecem aqui assim que forem emitidos."}
+                  acao={podeEmitir ? <a className="botao botao--principal" href={link("autenticacoes", { novo: "1" })}>Emitir certificado</a> : undefined} />)
+            : <>
+                <p className="pequeno secundario">{lista.dados!.length === 300 ? "Mostrando os 300 mais recentes. Use a busca para achar os mais antigos." : `${lista.dados!.length} certificado(s)`}</p>
+                <Tabela rotulo="Certificados" colunas={colunas} linhas={lista.dados!} chave={(c) => c.id} />
+              </>}
+      {aberto && <DetalheCertificado id={aberto} fechar={fechar} aoMudar={lista.recarregar} />}
+    </>
+  );
+}
+
+function Dado({ rotulo, children }: { rotulo: string; children: ReactNode }) {
+  return (
+    <div className="dado">
+      <dt className="rotulo">{rotulo}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () => void; aoMudar: () => void }) {
+  const { api, perfil } = usePortal();
+  const avisar = useTorrada();
+  const cert = useCarregar(() => api.certificado(id), [api, id]);
+  const [imagem, setImagem] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let vivo = true;
+    setImagem(undefined);
+    api.imagemCertificado(id).then((u) => { if (vivo) setImagem(u); }).catch(() => { if (vivo) setImagem(null); });
+    return () => { vivo = false; };
+  }, [api, id]);
+  const c = cert.dados;
+  const ehEquipe = perfil.papel !== "loja";
+
+  const baixarPdf = async () => {
+    if (!imagem || !c) return;
+    const d = await imagemGuardadaComoDataUrl(imagem);
+    baixar(pdfDaImagem(d, { id: c.id, marca: c.marca, modelo: c.modelo }), `${c.id}.pdf`, "application/pdf");
+  };
+
+  return (
+    <Janela titulo={c?.id ?? id} aberta fechar={fechar} className="janela--larga">
+      {cert.carregando && !c ? <Carregando /> : cert.erro ? <ErroTela texto={cert.erro} tentar={cert.recarregar} />
+        : !c ? <Vazio icone="busca" titulo="Certificado não encontrado" texto="Ele pode não existir ou não estar disponível para você." />
+          : (
+            <div className="detalhe-cert">
+              <div className="previa-cert">
+                {imagem === undefined ? <Carregando texto="Abrindo a imagem…" />
+                  : imagem ? <img src={imagem} alt={`Certificado ${c.id}: ${c.marca}, ${NOME_VEREDITO[c.veredito].toLowerCase()}`} />
+                    : <Vazio icone="foto" titulo="Imagem não guardada" texto="Os dados do certificado estão guardados, mas a imagem não foi enviada ao portal." />}
+              </div>
+              <div className="coluna">
+                <div className="linha">
+                  <Etiqueta tom={c.veredito === "autentico" ? "ok" : "erro"}>{NOME_VEREDITO[c.veredito]}</Etiqueta>
+                  {c.origem === "importado" && <Etiqueta tom="neutra" icone={null}>Veio do aplicativo</Etiqueta>}
+                </div>
+                <dl className="dados">
+                  <Dado rotulo="Peça">{[c.marca, c.modelo, c.categoria].filter(Boolean).join(" · ") || "—"}</Dado>
+                  <Dado rotulo="Titular">{c.titular || "—"}</Dado>
+                  {c.veredito === "autentico" && <Dado rotulo="Código de validação"><span className="mono">{c.codigo ?? "—"}</span></Dado>}
+                  <Dado rotulo="Emissão">{fmtData(c.emissao)}</Dado>
+                  <Dado rotulo="Validade">{c.validade ? fmtData(c.validade) : "Permanente"}</Dado>
+                  <Dado rotulo="Autenticador">{c.autenticador || "—"}</Dado>
+                  {ehEquipe && <Dado rotulo="E-mail">{c.enviado_em ? `Enviado para ${c.enviado_para} em ${new Date(c.enviado_em).toLocaleString("pt-BR")}` : "Ainda não enviado"}</Dado>}
+                  {ehEquipe && c.drive_url && <Dado rotulo="Google Drive"><a href={c.drive_url} target="_blank" rel="noreferrer">Abrir o PDF no Drive</a></Dado>}
+                </dl>
+                <div className="linha">
+                  <Botao icone="baixar" disabled={!imagem} onClick={() => void baixarPdf()}>Baixar PDF</Botao>
+                  {imagem && <a className="botao" href={imagem} download={`${c.id}.jpg`}><Icone nome="foto" tamanho={18} />Baixar imagem</a>}
+                </div>
+                {ehEquipe && imagem && (
+                  <EnviarEmail cert={c} gerarPdf={async () => bytesParaBase64(pdfDaImagem(await imagemGuardadaComoDataUrl(imagem), c))}
+                    fotos={[]} aoEnviar={() => { avisar("E-mail enviado."); cert.recarregar(); aoMudar(); }} />
+                )}
+              </div>
+            </div>
+          )}
+    </Janela>
+  );
+}
+
+// ---------------------------------------------------------------- Enviar por e-mail
+function EnviarEmail({ cert, gerarPdf, fotos, aoEnviar, aguarde }: {
+  cert: Certificado; gerarPdf: () => Promise<string>; fotos: string[]; aoEnviar: (para: string) => void; aguarde?: string;
+}) {
+  const { api } = usePortal();
+  const configurado = useCarregar(() => api.gmailConfigurado(), [api]);
+  const [email, setEmail] = useState(cert.email_cliente ?? "");
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  if (configurado.dados === false) {
+    return <Faixa>O envio por e-mail ainda não foi ligado. Um administrador liga em Administração › Gmail e Drive. Enquanto isso, baixe o PDF.</Faixa>;
+  }
+  const enviar = async () => {
+    setErro(null);
+    if (!EMAIL.test(email.trim())) { setErro("Confira o e-mail do cliente."); return; }
+    setEnviando(true);
+    try {
+      await api.enviarEmail(cert.id, email.trim(), await gerarPdf(), fotos);
+      aoEnviar(email.trim());
+    } catch (e) { setErro((e as Error).message); } finally { setEnviando(false); }
+  };
+  return (
+    <form className="coluna" style={{ gap: 10 }} noValidate onSubmit={(e) => { e.preventDefault(); void enviar(); }}>
+      <hr className="separador" />
+      <Campo rotulo="Enviar por e-mail" type="email" inputMode="email" autoComplete="off" placeholder="email@cliente.com" value={email}
+        onChange={(e) => setEmail(e.target.value)} erro={erro}
+        ajuda={cert.enviado_em ? `Já enviado para ${cert.enviado_para}. Enviar de novo manda outra cópia.` : "O cliente recebe o PDF pelo Gmail da Legitt."} />
+      {aguarde && <p className="pequeno secundario">{aguarde}</p>}
+      <Botao type="submit" variante="principal" icone="email" carregando={enviando} disabled={Boolean(aguarde)}>{cert.enviado_em ? "Enviar de novo" : "Enviar e-mail"}</Botao>
+    </form>
+  );
+}
+
+// ============================================================================
+// Emissão
+// ============================================================================
+type Formulario = Omit<PedidoCertificado, "legendas"> & { fotos: FotoCert[]; permanente: boolean };
+
+const RASCUNHO = "legitt-portal:rascunho-certificado";
+
+function formVazio(autenticador: string): Formulario {
+  return {
+    marca: "", modelo: "", categoria: "", materiais: "", condicao: "", titular: "", metodo: METODOS[0], pontos: [],
+    observacoes: "", autenticador, colaborador: "", veredito: "autentico", anterior: "", emissao: hoje(),
+    validade: addMeses(hoje(), 6), permanente: false, marcaDagua: true, loja_id: null, email_cliente: "", fotos: [],
+  };
+}
+
+function lerRascunho(autenticador: string): Formulario {
+  try {
+    const r = JSON.parse(sessionStorage.getItem(RASCUNHO) ?? "null");
+    if (r && typeof r === "object") return { ...formVazio(autenticador), ...r, fotos: [] };
+  } catch { /* rascunho estragado: começa do zero */ }
+  return formVazio(autenticador);
+}
+
+function Emissao() {
+  const { api, perfil } = usePortal();
+  const avisar = useTorrada();
+  const nomePadrao = RESPONSAVEIS.find((n) => n.toLowerCase() === (perfil.nome || "").toLowerCase()) ?? "";
+  const [f, setF] = useState<Formulario>(() => lerRascunho(nomePadrao));
+  const [previa, setPrevia] = useState<string | null>(null);
+  const [confirmar, setConfirmar] = useState(false);
+  const [emitindo, setEmitindo] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [resultado, setResultado] = useState<{ cert: Certificado; imagem: string } | null>(null);
+  const [lendoFotos, setLendoFotos] = useState(false);
+  const cache = useRef(new Map<string, unknown>());
+  const lojas = useCarregar(() => api.clientes().then((l) => l.filter((c) => c.tipo === "loja")), [api]);
+  const chave = useCarregar(() => (perfil.papel === "admin" ? api.chaveGuardada() : Promise.resolve(true)), [api, perfil.papel]);
+
+  const mudar = <K extends keyof Formulario>(k: K, v: Formulario[K]) => setF((x) => ({ ...x, [k]: v }));
+
+  // guarda o rascunho (sem fotos) enquanto a pessoa preenche
+  useEffect(() => {
+    if (resultado) return;
+    const { fotos: _f, ...resto } = f;
+    sessionStorage.setItem(RASCUNHO, JSON.stringify(resto));
+  }, [f, resultado]);
+
+  // prévia ao vivo, com o desenho do aplicativo
+  useEffect(() => {
+    if (resultado) return;
+    let vivo = true;
+    const t = setTimeout(async () => {
+      const d = await imagemEmAlta({ ...desenhoDoForm(f), id: "PRÉVIA", sig: null, cifra: null }, cache.current);
+      if (vivo) setPrevia(d);
+    }, 300);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [f, resultado]);
+
+  const escolherMarca = (marca: string) => {
+    const p = PRESETS[marca];
+    setF((x) => ({
+      ...x, marca,
+      categoria: p?.categoria || x.categoria,
+      materiais: x.materiais || p?.materiais || "",
+      pontos: x.veredito === "inautentico" ? x.pontos : (p?.pontos || x.pontos),
+    }));
+  };
+
+  const trocarParecer = (v: Veredito) => setF((x) => (x.veredito === v ? x : { ...x, veredito: v, pontos: [] }));
+  const alternarPonto = (p: string) => setF((x) => ({ ...x, pontos: x.pontos.includes(p) ? x.pontos.filter((y) => y !== p) : [...x.pontos, p] }));
+
+  const adicionarFotos = async (arquivos: FileList | null) => {
+    if (!arquivos?.length) return;
+    setLendoFotos(true);
+    try {
+      const novas: FotoCert[] = [];
+      for (const a of [...arquivos].slice(0, MAX_FOTOS - f.fotos.length)) {
+        if (!a.type.startsWith("image/")) continue;
+        novas.push({ src: await comprimirImagem(a), legenda: "" });
+      }
+      setF((x) => ({ ...x, fotos: [...x.fotos, ...novas].slice(0, MAX_FOTOS) }));
+      if (arquivos.length > MAX_FOTOS - f.fotos.length) avisar(`No máximo ${MAX_FOTOS} fotos por certificado.`, true);
+    } catch { avisar("Não foi possível ler uma das fotos.", true); } finally { setLendoFotos(false); }
+  };
+
+  const problemas = [
+    !f.marca.trim() && "Informe a marca.",
+    !f.autenticador.trim() && "Escolha o autenticador.",
+    f.email_cliente.trim() && !EMAIL.test(f.email_cliente.trim()) && "Confira o e-mail do cliente.",
+    !f.permanente && !f.validade && "Informe a validade ou marque como permanente.",
+  ].filter(Boolean) as string[];
+
+  const emitir = async () => {
+    setErro(null);
+    setEmitindo(true);
+    try {
+      const pedido: PedidoCertificado = {
+        marca: f.marca.trim(), modelo: f.modelo.trim(), categoria: f.categoria.trim(), materiais: f.materiais.trim(),
+        condicao: f.condicao, titular: f.titular.trim(), metodo: f.metodo, pontos: f.pontos, observacoes: f.observacoes.trim(),
+        autenticador: f.autenticador, colaborador: f.colaborador, veredito: f.veredito, anterior: f.anterior.trim(),
+        emissao: f.emissao, validade: f.permanente ? "" : f.validade, marcaDagua: f.marcaDagua,
+        legendas: f.fotos.map((x) => x.legenda ?? ""), loja_id: f.loja_id, email_cliente: f.email_cliente.trim(),
+      };
+      const cert = await api.emitir(pedido);
+      const imagem = await imagemEmAlta(paraDesenho(cert, f.fotos), cache.current);
+      setResultado({ cert, imagem });
+      setConfirmar(false);
+      sessionStorage.removeItem(RASCUNHO);
+      window.scrollTo({ top: 0 });
+    } catch (e) {
+      setErro((e as Error).message);
+    } finally {
+      setEmitindo(false);
+    }
+  };
+
+  if (resultado) {
+    return <Emitido cert={resultado.cert} imagem={resultado.imagem} fotos={f.fotos}
+      outro={() => { setResultado(null); setF(formVazio(f.autenticador)); setPrevia(null); }} />;
+  }
+
+  const lista = f.veredito === "inautentico" ? IRREGULARIDADES : PONTOS;
+  return (
+    <>
+      <CabecaPagina titulo="Emitir certificado" texto="Preencha, confira a prévia e emita. O número, o código e a Cifra são criados no servidor."
+        acoes={<a className="botao" href={link("autenticacoes")}><Icone nome="voltar" tamanho={18} />Voltar</a>} />
+      {chave.dados === false && <Faixa tom="atencao">A chave de assinatura ainda não foi guardada no portal. Guarde em Administração › Chave de assinatura antes de emitir.</Faixa>}
+      <div className="grade-emissao">
+        <form className="coluna" noValidate onSubmit={(e) => { e.preventDefault(); if (!problemas.length) setConfirmar(true); }}>
+          <Secao numero={1} titulo="Peça">
+            <Campo rotulo="Marca" list="lista-marcas" value={f.marca} onChange={(e) => escolherMarca(e.target.value)} placeholder="Buscar ou digitar a marca" autoComplete="off" />
+            <datalist id="lista-marcas">{Object.keys(PRESETS).sort((a, b) => a.localeCompare(b, "pt-BR")).map((m) => <option key={m} value={m} />)}</datalist>
+            <div className="grade-2">
+              <Campo rotulo="Modelo" list="lista-modelos" value={f.modelo} onChange={(e) => mudar("modelo", e.target.value)} autoComplete="off" />
+              <datalist id="lista-modelos">{[...(PRESETS[f.marca]?.modelos ?? []), ...MODELOS].map((m) => <option key={m} value={m} />)}</datalist>
+              <Campo rotulo="Categoria" list="lista-categorias" value={f.categoria} onChange={(e) => mudar("categoria", e.target.value)} autoComplete="off" />
+              <datalist id="lista-categorias">{CATEGORIAS.map((m) => <option key={m} value={m} />)}</datalist>
+              <Campo rotulo="Materiais" value={f.materiais} onChange={(e) => mudar("materiais", e.target.value)} />
+              <Selecao rotulo="Conservação" value={f.condicao} onChange={(e) => mudar("condicao", e.target.value)}>
+                <option value="">Não informar</option>
+                {CONSERVACAO.map((c) => <option key={c} value={c}>{c}</option>)}
+              </Selecao>
+            </div>
+          </Secao>
+
+          <Secao numero={2} titulo="Fotos" detalhe={`${f.fotos.length} de ${MAX_FOTOS}`}>
+            {f.fotos.length > 0 && (
+              <ul className="fotos-grade">
+                {f.fotos.map((foto, i) => (
+                  <li key={i} className="foto-item">
+                    <img src={foto.src} alt={`Foto ${i + 1}`} />
+                    <Campo rotulo={`Legenda da foto ${i + 1}`} ocultarRotulo placeholder="Legenda (opcional)" value={foto.legenda ?? ""}
+                      onChange={(e) => setF((x) => ({ ...x, fotos: x.fotos.map((y, j) => (j === i ? { ...y, legenda: e.target.value } : y)) }))} />
+                    <Botao tamanho="pequeno" variante="fantasma" icone="fechar" onClick={() => setF((x) => ({ ...x, fotos: x.fotos.filter((_, j) => j !== i) }))}>Tirar foto {i + 1}</Botao>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {f.fotos.length < MAX_FOTOS && (
+              <label className="botao subir-fotos">
+                {lendoFotos ? <span className="girando" style={{ display: "inline-flex" }}><Icone nome="recarregar" tamanho={18} /></span> : <Icone nome="foto" tamanho={18} />}
+                {f.fotos.length ? "Adicionar mais fotos" : "Escolher fotos"}
+                <input type="file" accept="image/*" multiple className="so-leitor" onChange={(e) => { void adicionarFotos(e.target.files); e.target.value = ""; }} />
+              </label>
+            )}
+            <label className="linha" style={{ minHeight: 44, cursor: "pointer" }}>
+              <input type="checkbox" checked={f.marcaDagua} onChange={(e) => mudar("marcaDagua", e.target.checked)} style={{ width: 20, height: 20, accentColor: "#F5F5F2" }} />
+              <span>Marca d'água legitt nas fotos</span>
+            </label>
+          </Secao>
+
+          <Secao numero={3} titulo="Análise">
+            <div className="chips" role="radiogroup" aria-label="Parecer">
+              {(["autentico", "inautentico"] as const).map((v) => (
+                <button key={v} type="button" role="radio" aria-checked={f.veredito === v} className={`chip chip--parecer chip--${v}`} onClick={() => trocarParecer(v)}>{NOME_VEREDITO[v]}</button>
+              ))}
+            </div>
+            <Selecao rotulo="Método" value={f.metodo} onChange={(e) => mudar("metodo", e.target.value)}>
+              {METODOS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </Selecao>
+            <div className="campo">
+              <span className="campo__rotulo" id="rotulo-pontos">{f.veredito === "inautentico" ? "Irregularidades encontradas" : "Pontos verificados"}</span>
+              <div className="chips" role="group" aria-labelledby="rotulo-pontos">
+                {lista.map((p) => <button key={p} type="button" className="chip" aria-pressed={f.pontos.includes(p)} onClick={() => alternarPonto(p)}>{p}</button>)}
+              </div>
+            </div>
+            <div className="campo">
+              <label className="campo__rotulo" htmlFor="obs">Observações</label>
+              <textarea id="obs" className="entrada area" rows={3} value={f.observacoes} onChange={(e) => mudar("observacoes", e.target.value)} />
+            </div>
+          </Secao>
+
+          <Secao numero={4} titulo="Pessoas e entrega">
+            <div className="grade-2">
+              <Campo rotulo="Titular" value={f.titular} onChange={(e) => mudar("titular", e.target.value)} autoComplete="off" />
+              <Campo rotulo="E-mail do cliente (opcional)" type="email" inputMode="email" autoComplete="off" value={f.email_cliente} onChange={(e) => mudar("email_cliente", e.target.value)} />
+              <Selecao rotulo="Autenticador" value={f.autenticador} onChange={(e) => mudar("autenticador", e.target.value)}>
+                <option value="">Escolha</option>
+                {RESPONSAVEIS.map((n) => <option key={n} value={n}>{n}</option>)}
+              </Selecao>
+              <Selecao rotulo="Colaborador (opcional)" value={f.colaborador} onChange={(e) => mudar("colaborador", e.target.value)}>
+                <option value="">Nenhum</option>
+                {RESPONSAVEIS.filter((n) => n !== f.autenticador).map((n) => <option key={n} value={n}>{n}</option>)}
+              </Selecao>
+              <Selecao rotulo="Loja parceira (opcional)" value={f.loja_id ?? ""} onChange={(e) => mudar("loja_id", e.target.value || null)} ajuda="A loja passa a ver este certificado no portal.">
+                <option value="">Nenhuma</option>
+                {(lojas.dados ?? []).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+              </Selecao>
+              <Campo rotulo="Transferido de (opcional)" placeholder="Número do certificado anterior" value={f.anterior} onChange={(e) => mudar("anterior", e.target.value.toUpperCase())} />
+            </div>
+          </Secao>
+
+          <Secao numero={5} titulo="Datas">
+            <div className="grade-2">
+              <Campo rotulo="Emissão" type="date" value={f.emissao} onChange={(e) => mudar("emissao", e.target.value)} />
+              <Campo rotulo="Validade" type="date" value={f.permanente ? "" : f.validade} disabled={f.permanente} onChange={(e) => mudar("validade", e.target.value)} />
+            </div>
+            <label className="linha" style={{ minHeight: 44, cursor: "pointer" }}>
+              <input type="checkbox" checked={f.permanente} onChange={(e) => mudar("permanente", e.target.checked)} style={{ width: 20, height: 20, accentColor: "#F5F5F2" }} />
+              <span>Validade permanente</span>
+            </label>
+          </Secao>
+
+          {problemas.length > 0 && <Faixa tom="atencao">{problemas.join(" ")}</Faixa>}
+          <Botao type="submit" variante="principal" largo icone="selo" disabled={problemas.length > 0 || chave.dados === false}>Emitir certificado</Botao>
+        </form>
+
+        <aside className="coluna previa-lateral" aria-label="Prévia do certificado">
+          <h2 className="rotulo">Prévia</h2>
+          <div className="previa-cert">
+            {previa ? <img src={previa} alt="Prévia do certificado como vai ficar" /> : <Carregando texto="Desenhando a prévia…" />}
+          </div>
+          <p className="pequeno secundario">Na prévia não aparecem o número, o código nem a Cifra: eles nascem na emissão.</p>
+        </aside>
+      </div>
+
+      <Janela titulo="Emitir este certificado?" aberta={confirmar} fechar={() => setConfirmar(false)}
+        pe={<><Botao onClick={() => setConfirmar(false)}>Voltar e revisar</Botao><Botao variante="principal" carregando={emitindo} onClick={() => void emitir()} data-foco-inicial>Emitir agora</Botao></>}>
+        <dl className="dados">
+          <Dado rotulo="Parecer"><Etiqueta tom={f.veredito === "autentico" ? "ok" : "erro"}>{NOME_VEREDITO[f.veredito]}</Etiqueta></Dado>
+          <Dado rotulo="Peça">{[f.marca, f.modelo, f.categoria].filter(Boolean).join(" · ")}</Dado>
+          <Dado rotulo="Titular">{f.titular || "—"}</Dado>
+          <Dado rotulo="Autenticador">{f.autenticador}</Dado>
+          <Dado rotulo="Fotos">{f.fotos.length}</Dado>
+        </dl>
+        {previa && <img src={previa} alt="Prévia do certificado" className="previa-confirmar" />}
+        <p className="pequeno secundario">Depois de emitido, o certificado não pode ser alterado nem apagado.</p>
+        {erro && <Faixa tom="erro">{erro}</Faixa>}
+      </Janela>
+    </>
+  );
+}
+
+function desenhoDoForm(f: Formulario) {
+  return {
+    marca: f.marca, modelo: f.modelo, categoria: f.categoria, materiais: f.materiais, condicao: f.condicao,
+    titular: f.titular, metodo: f.metodo, pontos: f.pontos, observacoes: f.observacoes, autenticador: f.autenticador,
+    colaborador: f.colaborador, veredito: f.veredito, anterior: f.anterior, emissao: f.emissao,
+    validade: f.permanente ? "" : f.validade, marcaDagua: f.marcaDagua, fotos: f.fotos, link: "", versao: 2,
+  };
+}
+
+function Secao({ numero, titulo, detalhe, children }: { numero: number; titulo: string; detalhe?: string; children: ReactNode }) {
+  return (
+    <Cartao>
+      <div className="cartao__cabeca">
+        <h2 className="secao-titulo"><span className="secao-numero" aria-hidden="true">{numero}</span>{titulo}</h2>
+        {detalhe && <span className="pequeno secundario">{detalhe}</span>}
+      </div>
+      <div className="coluna">{children}</div>
+    </Cartao>
+  );
+}
+
+// ---------------------------------------------------------------- Depois de emitir
+function Emitido({ cert, imagem, fotos, outro }: { cert: Certificado; imagem: string; fotos: FotoCert[]; outro: () => void }) {
+  const { api } = usePortal();
+  const avisar = useTorrada();
+  const [guardada, setGuardada] = useState<"enviando" | "ok" | "erro">("enviando");
+  const [drive, setDrive] = useState<"" | "enviando" | "ok" | "erro" | "desligado">("");
+  const [enviado, setEnviado] = useState<string | null>(null);
+  const pdf = useMemo(() => pdfDaImagem(imagem, { id: cert.id, marca: cert.marca, modelo: cert.modelo }), [imagem, cert]);
+  const fotosB64 = useMemo(() => fotos.map((x) => semPrefixo(x.src)), [fotos]);
+  const comecou = useRef(false);
+
+  const guardarImagem = useCallback(async () => {
+    setGuardada("enviando");
+    try { await api.enviarImagem(cert.id, await imagemParaGuardar(imagem)); setGuardada("ok"); } catch { setGuardada("erro"); }
+  }, [api, cert.id, imagem]);
+
+  const arquivar = useCallback(async () => {
+    if (!(await api.gmailConfigurado().catch(() => false))) { setDrive("desligado"); return; }
+    setDrive("enviando");
+    try { await api.arquivarNoDrive(cert.id, bytesParaBase64(pdf), fotosB64); setDrive("ok"); } catch { setDrive("erro"); }
+  }, [api, cert.id, pdf, fotosB64]);
+
+  useEffect(() => {
+    if (comecou.current) return;
+    comecou.current = true;
+    void guardarImagem();
+    void arquivar();
+  }, [guardarImagem, arquivar]);
+
+  return (
+    <>
+      <CabecaPagina titulo="Certificado emitido" texto={`${cert.id} · ${[cert.marca, cert.modelo].filter(Boolean).join(" ")}`}
+        acoes={<><a className="botao" href={link("autenticacoes")}>Ver em Autenticações</a><Botao variante="principal" icone="nova" onClick={outro}>Emitir outro</Botao></>} />
+      <div className="grade-emissao">
+        <div className="coluna">
+          <Cartao>
+            <dl className="dados">
+              <Dado rotulo="Número"><span className="mono">{cert.id}</span></Dado>
+              {cert.veredito === "autentico"
+                ? <Dado rotulo="Código de validação"><span className="mono">{cert.codigo}</span></Dado>
+                : <Dado rotulo="Código de validação">Não autêntico não leva código</Dado>}
+              <Dado rotulo="Parecer"><Etiqueta tom={cert.veredito === "autentico" ? "ok" : "erro"}>{NOME_VEREDITO[cert.veredito]}</Etiqueta></Dado>
+            </dl>
+          </Cartao>
+          <div className="linha">
+            <Botao variante="principal" icone="baixar" onClick={() => baixar(pdf, `${cert.id}.pdf`, "application/pdf")}>Baixar PDF</Botao>
+            <a className="botao" href={imagem} download={`${cert.id}.jpg`}><Icone nome="foto" tamanho={18} />Baixar imagem</a>
+          </div>
+          <ul className="situacoes" aria-live="polite">
+            <li><Situacao estado={guardada === "ok" ? "ok" : guardada === "erro" ? "erro" : "andando"} texto={guardada === "ok" ? "Guardado no portal" : guardada === "erro" ? "A imagem não foi guardada no portal" : "Guardando no portal…"} />
+              {guardada === "erro" && <Botao tamanho="pequeno" onClick={() => void guardarImagem()}>Tentar de novo</Botao>}</li>
+            {drive && <li><Situacao estado={drive === "ok" ? "ok" : drive === "erro" ? "erro" : drive === "desligado" ? "neutro" : "andando"}
+              texto={drive === "ok" ? "PDF e fotos guardados no Google Drive" : drive === "erro" ? "Não foi possível guardar no Google Drive" : drive === "desligado" ? "Google Drive ainda não ligado (Administração › Gmail e Drive)" : "Guardando no Google Drive…"} />
+              {drive === "erro" && <Botao tamanho="pequeno" onClick={() => void arquivar()}>Tentar de novo</Botao>}</li>}
+            {enviado && <li><Situacao estado="ok" texto={`E-mail enviado para ${enviado}`} /></li>}
+          </ul>
+          <EnviarEmail cert={{ ...cert, enviado_em: enviado ? new Date().toISOString() : cert.enviado_em, enviado_para: enviado ?? cert.enviado_para }}
+            gerarPdf={async () => bytesParaBase64(pdf)} fotos={drive === "ok" ? [] : fotosB64}
+            aguarde={drive === "enviando" ? "Aguarde terminar de guardar no Google Drive." : undefined}
+            aoEnviar={(para) => { setEnviado(para); avisar("E-mail enviado."); if (drive !== "ok") setDrive("ok"); }} />
+        </div>
+        <div className="previa-cert">
+          <img src={imagem} alt={`Certificado ${cert.id} emitido`} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Situacao({ estado, texto }: { estado: "ok" | "erro" | "andando" | "neutro"; texto: string }) {
+  return (
+    <span className={`situacao situacao--${estado}`}>
+      {estado === "andando" ? <span className="girando" style={{ display: "inline-flex" }}><Icone nome="recarregar" tamanho={16} /></span>
+        : <Icone nome={estado === "ok" ? "certo" : estado === "erro" ? "alerta" : "info"} tamanho={16} />}
+      {texto}
+    </span>
+  );
+}

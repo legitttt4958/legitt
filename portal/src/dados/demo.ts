@@ -1,6 +1,7 @@
 // Demonstração: dados fictícios em memória, só para prévia e testes de tela.
 // Nada aqui chega ao banco. A faixa "Demonstração" fica sempre visível.
 import { ErroPortal, resumoVazio, type Backend } from "./backend";
+import { criarCertificadosDemo } from "./demo-certificados";
 import type { Aviso, Cliente, Estado, Etapa, Papel, Perfil, Registro, ResultadoBusca, Solicitacao } from "./tipos";
 
 const agora = () => new Date().toISOString();
@@ -46,6 +47,11 @@ export function criarBackendDemo(): Backend {
   const avisar = () => ouvintes.forEach((f) => setTimeout(f, 0));
   const eu = () => pessoas.find((p) => p.papel === papelAtual)!;
   const visiveis = () => papelAtual === "loja" ? solicitacoes.filter((s) => s.loja_id === eu().loja_id) : solicitacoes;
+  const certs = criarCertificadosDemo(
+    () => (papelAtual === "loja" ? eu().loja_id : null),
+    () => papelAtual === "admin" || papelAtual === "autenticador",
+    () => papelAtual === "admin",
+  );
 
   return {
     demo: true,
@@ -103,5 +109,6 @@ export function criarBackendDemo(): Backend {
     },
     async linkSenha() { await espera(); return "https://exemplo.invalid/senha-de-demonstracao"; },
     async trocarPessoaDemo(papel) { papelAtual = papel; avisar(); },
+    ...certs,
   };
 }

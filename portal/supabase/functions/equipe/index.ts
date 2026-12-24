@@ -1,8 +1,8 @@
 // ============================================================================
 // Função de servidor "equipe"
 // Convida pessoas, muda função e loja, ativa e desativa, gera link para
-// criar senha nova e zera a verificação em duas etapas.
-// Só um administrador com a verificação em duas etapas concluída pode usar:
+// criar senha nova.
+// Só administradores podem usar:
 // quem decide isso é o próprio banco (papel_efetivo).
 // ============================================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -73,7 +73,7 @@ Deno.serve(async (req) => {
     if (erroUsuario || !usuario?.user) throw new Recusa("Sua sessão expirou. Entre de novo.", 401);
     const { data: papel } = await pessoa.rpc("papel_efetivo");
     if (papel !== "admin") {
-      throw new Recusa("Só um administrador, com a verificação em duas etapas concluída, pode mudar a equipe.", 403);
+      throw new Recusa("Só um administrador pode mudar a equipe.", 403);
     }
     const quem = usuario.user.id;
 

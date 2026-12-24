@@ -2,7 +2,9 @@
 import { createClient, FunctionsHttpError, type SupabaseClient } from "@supabase/supabase-js";
 import { SUPABASE_CHAVE, SUPABASE_URL } from "../config";
 import { ErroPortal, resumoVazio, type Backend } from "./backend";
-import type { Aviso, Cliente, Estado, Etapa, Papel, Perfil, Registro, Resumo, ResultadoBusca, Solicitacao } from "./tipos";
+import type {
+  Aviso, Certificado, Cliente, Estado, Etapa, Papel, Perfil, Registro, Resumo, ResultadoBusca, ResultadoImportacao, Solicitacao,
+} from "./tipos";
 
 // ---------------------------------------------------------------------------
 // Volta de um link de convite ou de senha nova.
@@ -38,6 +40,11 @@ function traduzir(e: unknown): Error {
   if (/Failed to fetch|NetworkError|fetch failed|Load failed/i.test(m)) return new ErroPortal("Sem conexão com o servidor. Confira a internet e tente de novo.");
   if (/JWT expired|session.*missing|Auth session missing/i.test(m)) return new ErroPortal("Sua sessão expirou. Entre de novo.");
   if (/rate limit|too many/i.test(m)) return new ErroPortal("Muitas tentativas seguidas. Espere um pouco e tente de novo.");
+  // Mensagens que o próprio banco escreve em português (funções do portal)
+  if (["22023", "55000", "P0001"].includes(cod) || (cod === "42501" && /^Só /.test(m))) return new ErroPortal(m);
+  if (/não pode ser (alterado|apagado)/.test(m)) return new ErroPortal(m);
+  if (/already exists|Duplicate/i.test(m)) return new ErroPortal("A imagem deste certificado já foi guardada.");
+  if (/row-level security|Unauthorized|403/i.test(m)) return new ErroPortal("Sem permissão para isso.");
   return new ErroPortal("Algo deu errado. Tente de novo em instantes.");
 }
 
@@ -69,8 +76,8 @@ export function criarBackendSupabase(): Backend {
     if (evento === "PASSWORD_RECOVERY") sessionStorage.setItem(CHAVE_SENHA_PENDENTE, "recuperacao");
   });
 
-  async function chamarFuncao<T>(corpo: Record<string, unknown>): Promise<T> {
-    const { data, error } = await sb.functions.invoke("equipe", { body: { ...corpo, voltar: window.location.origin + window.location.pathname } });
+  async function chamarFuncao<T>(corpo: Record<string, unknown>, funcao = "equipe"): Promise<T> {
+    const { data, error } = await sb.functions.invoke(funcao, { body: { ...corpo, voltar: window.location.origin + window.location.pathname } });
     if (error) {
       if (error instanceof FunctionsHttpError) {
         const j = await error.context.json().catch(() => null);
@@ -165,12 +172,13 @@ export function criarBackendSupabase(): Backend {
       const t = limparTermo(termo);
       if (t.length < 2) return [];
       const numero = /^\d+$/.test(t) ? Number(t) : null;
-      const [cli, sol, pes] = await Promise.all([
+      const [cli, sol, pes, cer] = await Promise.all([
         sb.from("clientes").select("id,tipo,nome,instagram").or(`nome.ilike.*${t}*,instagram.ilike.*${t}*`).limit(8),
         numero !== null
           ? sb.from("solicitacoes").select("id,numero,marca,categoria,estado").eq("numero", numero).limit(8)
           : sb.from("solicitacoes").select("id,numero,marca,categoria,estado").or(`marca.ilike.*${t}*,categoria.ilike.*${t}*`).limit(8),
         sb.from("perfis").select("id,nome,email,papel").or(`nome.ilike.*${t}*,email.ilike.*${t}*`).limit(5),
+        sb.from("certificados").select("id,marca,modelo,titular,veredito").or(`id.ilike.*${t}*,marca.ilike.*${t}*,titular.ilike.*${t}*,codigo.ilike.*${t}*`).order("criado_em", { ascending: false }).limit(8),
       ]);
       const r: ResultadoBusca[] = [];
       for (const c of cli.data ?? []) {
@@ -178,6 +186,9 @@ export function criarBackendSupabase(): Backend {
       }
       for (const s of sol.data ?? []) {
         r.push({ tipo: "solicitacao", id: s.id, titulo: `Solicitação ${s.numero}`, detalhe: [s.marca, s.categoria].filter(Boolean).join(" · ") || "Sem marca", link: `#/fila?id=${s.id}` });
+      }
+      for (const c of cer.data ?? []) {
+        r.push({ tipo: "certificado", id: c.id, titulo: c.id, detalhe: [c.marca, c.modelo, c.titular].filter(Boolean).join(" · "), link: `#/autenticacoes?id=${encodeURIComponent(c.id)}` });
       }
       for (const p of pes.data ?? []) {
         r.push({ tipo: "pessoa", id: p.id, titulo: p.nome || p.email, detalhe: "Equipe", link: `#/administracao?id=${p.id}` });
@@ -195,6 +206,55 @@ export function criarBackendSupabase(): Backend {
     async linkSenha(id) {
       const r = await chamarFuncao<{ link: string }>({ acao: "link_senha", id });
       return r.link;
+    },
+
+    // ------------------------------------------------------------ Certificados
+    async certificados(filtro) {
+      let q = sb.from("certificados").select("*").order("criado_em", { ascending: false }).limit(300);
+      const t = limparTermo(filtro?.termo ?? "");
+      if (t.length >= 2) q = q.or(`id.ilike.*${t}*,marca.ilike.*${t}*,modelo.ilike.*${t}*,titular.ilike.*${t}*,codigo.ilike.*${t}*,autenticador.ilike.*${t}*`);
+      if (filtro?.veredito) q = q.eq("veredito", filtro.veredito);
+      return (await chamar<Certificado[]>(q)) ?? [];
+    },
+    async certificado(id) {
+      return chamar<Certificado | null>(sb.from("certificados").select("*").eq("id", id).maybeSingle());
+    },
+    async imagemCertificado(id) {
+      const { data, error } = await sb.storage.from("certificados").download(`${id}.jpg`);
+      if (error || !data) return null;
+      return URL.createObjectURL(data);
+    },
+    async emitir(p) {
+      return chamar<Certificado>(sb.rpc("emitir_certificado", { p }));
+    },
+    async enviarImagem(id, jpeg) {
+      const { error } = await sb.storage.from("certificados").upload(`${id}.jpg`, jpeg, { contentType: "image/jpeg", upsert: false });
+      if (error) throw traduzir(error);
+    },
+    async enviarEmail(id, email, pdf, fotos) {
+      return chamarFuncao<{ para: string; drive_url: string | null }>({ acao: "enviar", id, email, pdf, fotos }, "certificados");
+    },
+    async arquivarNoDrive(id, pdf, fotos) {
+      const r = await chamarFuncao<{ drive_url: string | null }>({ acao: "arquivar", id, pdf, fotos }, "certificados");
+      return r.drive_url;
+    },
+    async chaveGuardada() {
+      return Boolean(await chamar<boolean>(sb.rpc("chave_guardada")));
+    },
+    async guardarChave(chave, numero, codigo) {
+      await chamar(sb.rpc("guardar_chave", { p_chave: chave, p_numero: numero ?? null, p_codigo: codigo ?? null }));
+    },
+    async gmailConfigurado() {
+      return Boolean(await chamar<boolean>(sb.rpc("gmail_configurado")));
+    },
+    async configurarGmail(url, segredo) {
+      await chamar(sb.rpc("configurar_gmail", { p_url: url.trim(), p_segredo: segredo }));
+    },
+    async testarGmail() {
+      return chamarFuncao<{ para: string }>({ acao: "testar" }, "certificados");
+    },
+    async importarCertificados(lista, simular) {
+      return chamar<ResultadoImportacao>(sb.rpc("importar_certificados", { p_lista: lista, p_simular: simular }));
     },
   };
   return api;

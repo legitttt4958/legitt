@@ -60,7 +60,7 @@ export type Registro = {
   antes: Record<string, unknown> | null; depois: Record<string, unknown> | null; motivo: string;
 };
 
-export type ResultadoBusca = { tipo: "cliente" | "loja" | "solicitacao" | "pessoa"; id: string; titulo: string; detalhe: string; link: string };
+export type ResultadoBusca = { tipo: "cliente" | "loja" | "solicitacao" | "pessoa" | "certificado"; id: string; titulo: string; detalhe: string; link: string };
 
 /** Situação do login, do ponto de vista das telas */
 export type Etapa =
@@ -69,3 +69,44 @@ export type Etapa =
   | { tipo: "sem_funcao"; perfil: Perfil }
   | { tipo: "portal"; perfil: Perfil };
 
+
+// ---------------------------------------------------------------- Certificados
+export type Veredito = "autentico" | "inautentico";
+
+export type Certificado = {
+  id: string;
+  versao: number;
+  veredito: Veredito;
+  marca: string;
+  modelo: string;
+  categoria: string;
+  titular: string;
+  autenticador: string;
+  emissao: string;
+  validade: string | null;
+  /** Código de validação impresso. O "não autêntico" não tem. */
+  codigo: string | null;
+  sig: string | null;
+  cifra: string | null;
+  /** Todos os campos do desenho, sem as fotos. */
+  dados: Record<string, unknown>;
+  origem: "portal" | "importado";
+  loja_id: string | null;
+  email_cliente: string | null;
+  enviado_em: string | null;
+  enviado_para: string | null;
+  drive_url: string | null;
+  emitido_por: string | null;
+  criado_em: string;
+};
+
+/** O que a tela de emissão manda para o banco (as fotos ficam no aparelho). */
+export type PedidoCertificado = {
+  marca: string; modelo: string; categoria: string; materiais: string; condicao: string;
+  titular: string; metodo: string; pontos: string[]; observacoes: string;
+  autenticador: string; colaborador: string; veredito: Veredito; anterior: string;
+  emissao: string; validade: string; marcaDagua: boolean; legendas: string[];
+  loja_id: string | null; email_cliente: string;
+};
+
+export type ResultadoImportacao = { novos: string[]; existentes: string[]; invalidos: { id: string; motivo: string }[] };

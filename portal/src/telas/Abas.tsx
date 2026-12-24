@@ -130,16 +130,6 @@ export function PainelOperacional() {
 }
 
 // ------------------------------------------------------------------ Autenticações
-export function Autenticacoes() {
-  const { perfil } = usePortal();
-  return (
-    <>
-      <CabecaPagina titulo="Autenticações" texto={perfil.papel === "loja" ? "Certificados das peças da sua loja." : "Arquivo completo de certificados."} />
-      <Vazio icone="selo" titulo="Nenhum certificado no portal" texto="Os certificados emitidos e os que vierem do aplicativo atual aparecem aqui." />
-    </>
-  );
-}
-
 // ------------------------------------------------------------------ CRM
 export function Crm({ rota }: { rota: Rota }) {
   const { api } = usePortal();

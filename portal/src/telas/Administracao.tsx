@@ -1,10 +1,11 @@
-// Administração (fase 1): equipe e histórico de ações
+// Administração: equipe, certificados (chave, Gmail e Drive, importação) e histórico de ações
 import { useEffect, useMemo, useState } from "react";
 import { Botao, Campo, Carregando, ErroTela, Etiqueta, Faixa, Janela, Selecao, Tabela, Vazio, useTorrada } from "../ui/componentes";
 import { usePortal, useCarregar } from "../app/contexto";
 import type { Rota } from "../app/rota";
 import { NOME_PAPEL, type Cliente, type Papel, type Perfil, type Registro } from "../dados/tipos";
 import { CabecaPagina } from "./Abas";
+import { ChaveAssinatura, Integracoes, TrazerDoApp } from "./AdminCertificados";
 
 const PAPEIS: Papel[] = ["admin", "autenticador", "atendimento", "loja"];
 const DESCRICAO_PAPEL: Record<Papel, string> = {
@@ -196,6 +197,14 @@ function descrever(r: Registro): string {
       if (a.nome !== d.nome && d.nome) partes.push(`Nome: ${String(d.nome)}`);
       return partes.join(" · ") || "Perfil alterado";
     }
+    case "certificado.emitir": return "Emitiu um certificado";
+    case "certificado.importar": return `Trouxe ${r.alvo ?? "certificados"} do aplicativo`;
+    case "certificado.enviar": return `Enviou o certificado por e-mail`;
+    case "certificado.arquivar": return "Guardou o certificado no Google Drive";
+    case "chave.guardar": return "Guardou a chave de assinatura";
+    case "chave.trocar": return "Trocou a chave de assinatura";
+    case "gmail.configurar": return "Ligou o envio pelo Gmail e Drive";
+    case "gmail.testar": return "Mandou um e-mail de teste";
     default: return r.acao;
   }
 }
@@ -222,16 +231,29 @@ function Historico() {
   );
 }
 
+const SECOES = [
+  { id: "equipe", nome: "Equipe" },
+  { id: "chave", nome: "Chave de assinatura" },
+  { id: "integracoes", nome: "Gmail e Drive" },
+  { id: "trazer", nome: "Trazer do aplicativo" },
+  { id: "historico", nome: "Histórico de ações" },
+] as const;
+type Secao = (typeof SECOES)[number]["id"];
+
 export function Administracao({ rota }: { rota: Rota }) {
-  const [sub, setSub] = useState<"equipe" | "historico">("equipe");
+  const pedida = rota.params.get("secao");
+  const [sub, setSub] = useState<Secao>(SECOES.some((x) => x.id === pedida) ? (pedida as Secao) : "equipe");
   return (
     <>
-      <CabecaPagina titulo="Administração" texto="Equipe, acessos e histórico." />
+      <CabecaPagina titulo="Administração" texto="Equipe, certificados, integrações e histórico." />
       <div className="sub-abas" role="tablist" aria-label="Seções da administração">
-        <button role="tab" className="sub-aba" aria-selected={sub === "equipe"} onClick={() => setSub("equipe")}>Equipe</button>
-        <button role="tab" className="sub-aba" aria-selected={sub === "historico"} onClick={() => setSub("historico")}>Histórico de ações</button>
+        {SECOES.map((x) => <button key={x.id} role="tab" className="sub-aba" aria-selected={sub === x.id} onClick={() => setSub(x.id)}>{x.nome}</button>)}
       </div>
-      {sub === "equipe" ? <Equipe destaque={rota.params.get("id")} /> : <Historico />}
+      {sub === "equipe" ? <Equipe destaque={rota.params.get("id")} />
+        : sub === "chave" ? <ChaveAssinatura />
+          : sub === "integracoes" ? <Integracoes />
+            : sub === "trazer" ? <TrazerDoApp />
+              : <Historico />}
     </>
   );
 }

@@ -31,6 +31,11 @@ const D: Record<string, string> = {
   loja: "M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M9 20v-6h6v6",
   usuario: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c.8-4 4-6 8-6s7.2 2 8 6",
   recarregar: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
+  baixar: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  email: "M3 6h18v12H3zM3 7l9 6 9-6",
+  pasta: "M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
+  foto: "M4 7h3l2-2h6l2 2h3v12H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  subir: "M12 20V9M7 14l5-5 5 5M5 4h14",
 };
 
 export type NomeIcone = keyof typeof D;

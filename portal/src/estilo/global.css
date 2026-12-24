@@ -313,7 +313,7 @@ select.entrada {
   display: flex; flex-direction: column; gap: 20px; min-width: 0;
 }
 .cabeca-pagina { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.cabeca-pagina > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cabeca-pagina > div:first-child { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 
 .barra-inferior {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
@@ -425,3 +425,46 @@ select.entrada {
     transition-duration: 0.01ms !important; scroll-behavior: auto !important;
   }
 }
+
+/* --- Certificados ------------------------------------------------------- */
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace; letter-spacing: 0.02em; }
+.grade-emissao { display: grid; gap: 20px; align-items: start; }
+@media (min-width: 1024px) {
+  .grade-emissao { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); }
+  .previa-lateral { position: sticky; top: 84px; }
+}
+.previa-cert { border-radius: var(--raio-p); overflow: hidden; border: 1px solid var(--borda); background: var(--cartao); min-height: 120px; display: grid; }
+.previa-cert img { display: block; width: 100%; height: auto; }
+.secao-titulo { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; margin: 0; }
+.secao-numero { width: 26px; height: 26px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--texto); color: var(--fundo); font-size: 13px; font-weight: 600; }
+.area { min-height: 96px; padding: 12px 14px; resize: vertical; line-height: 1.5; }
+.fotos-grade { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.foto-item { display: flex; flex-direction: column; gap: 6px; }
+.foto-item img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--raio-p); border: 1px solid var(--borda); }
+.subir-fotos { align-self: flex-start; position: relative; }
+.subir-fotos:focus-within { outline: 2px solid var(--texto); outline-offset: 2px; }
+.chip--parecer { height: 44px; padding: 0 20px; font-size: 14px; }
+.chip--autentico[aria-checked="true"] { background: var(--ok); border-color: var(--ok); color: #0D0D0C; }
+.chip--inautentico[aria-checked="true"] { background: var(--erro); border-color: var(--erro); color: #0D0D0C; }
+.dados { display: grid; gap: 12px; margin: 0; }
+.dado { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dado dd { margin: 0; overflow-wrap: anywhere; }
+.detalhe-cert { display: grid; gap: 20px; }
+@media (min-width: 900px) { .detalhe-cert { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (min-width: 768px) { .janela--larga { width: min(960px, calc(100vw - 48px)); max-width: none; } }
+.situacoes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.situacoes li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.situacao { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.situacao--ok { color: var(--ok); }
+.situacao--erro { color: var(--erro); }
+.situacao--andando, .situacao--neutro { color: var(--texto-2); }
+.titulo-secao { font-size: 18px; font-weight: 600; }
+.passos { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; line-height: 1.55; color: var(--texto); }
+.passos li::marker { color: var(--texto-2); font-weight: 600; }
+.passos a { color: var(--texto); text-decoration: underline; text-underline-offset: 3px; }
+.segredo-caixa { display: block; padding: 10px 12px; border-radius: var(--raio-p); border: 1px solid var(--borda); background: var(--fundo); overflow-wrap: anywhere; font-size: 14px; user-select: all; }
+.lista-conferencia { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
+.progresso { height: 8px; border-radius: 999px; background: var(--borda); overflow: hidden; }
+.progresso > span { display: block; height: 100%; background: var(--ok); transition: width var(--movimento) var(--curva); }
+.previa-confirmar { display: block; width: min(240px, 70%); margin: 0 auto; border-radius: var(--raio-p); border: 1px solid var(--borda); }
+.chip--parecer:not([aria-checked="true"]):hover { color: var(--texto); border-color: #45453F; }

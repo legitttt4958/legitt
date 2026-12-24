@@ -70,7 +70,7 @@ function Busca({ aberta, fechar }: { aberta: boolean; fechar: () => void }) {
     return () => clearTimeout(t);
   }, [termo, api]);
   const abrir = (r: ResultadoBusca) => { window.location.hash = r.link.slice(1); fechar(); };
-  const ICONE = { cliente: "usuario", loja: "loja", solicitacao: "fila", pessoa: "pessoas" } as const;
+  const ICONE = { cliente: "usuario", loja: "loja", solicitacao: "fila", pessoa: "pessoas", certificado: "selo" } as const;
   return (
     <Janela titulo="Buscar" aberta={aberta} fechar={fechar} className="busca-janela">
       <div className="busca-campo" style={{ margin: "-20px -20px 0" }}>
