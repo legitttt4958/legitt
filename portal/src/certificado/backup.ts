@@ -4,6 +4,19 @@
 
 export type CertDoApp = Record<string, unknown> & { id: string; sig?: string; origem?: string; fotos?: unknown; imagemOriginal?: unknown };
 export type BackupAberto = { chaves: { principal: string | null; todas: string[] }; certificados: CertDoApp[] };
+/** De onde vêm os certificados: lista leve (sem fotos) e o certificado completo sob pedido. */
+export type FonteApp = {
+  origem: "aparelho" | "arquivo";
+  chaves: { principal: string | null; todas: string[] };
+  lista: CertDoApp[];
+  pegar: (id: string) => Promise<CertDoApp>;
+};
+
+export function fonteDoBackup(b: BackupAberto): FonteApp {
+  const porId = new Map(b.certificados.map((c) => [c.id, c]));
+  const lista = b.certificados.map((c) => { const { fotos: _f, imagemOriginal: _i, ...leve } = c; return leve as CertDoApp; });
+  return { origem: "arquivo", chaves: b.chaves, lista, pegar: async (id) => porId.get(id)! };
+}
 
 const chaveValida = (k: unknown): k is string => typeof k === "string" && /^[0-9a-f]{64}$/.test(k);
 

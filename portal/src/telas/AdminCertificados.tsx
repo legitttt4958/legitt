@@ -1,13 +1,14 @@
 // Administração dos certificados: chave de assinatura, Gmail e Drive, e a
 // importação dos certificados do aplicativo atual (pelo backup dele).
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePortal, useCarregar } from "../app/contexto";
 import { Botao, Campo, Cartao, Faixa, Etiqueta, useTorrada } from "../ui/componentes";
 import { Icone } from "../ui/Icone";
 import type { ResultadoImportacao } from "../dados/tipos";
 import { bytesParaHex, codigoDaAssinatura, hexParaBytes, msgCodigo, type CertDesenho } from "../certificado/desenho";
 import { imagemEmAlta, imagemParaGuardar } from "../certificado/arquivos";
-import { abrirBackup, type CertDoApp } from "../certificado/backup";
+import { abrirBackup, fonteDoBackup, type FonteApp } from "../certificado/backup";
+import { procurarNoAparelho } from "../certificado/aparelho";
 import codigoScript from "../../apps-script/Codigo.gs?raw";
 
 async function copiar(texto: string): Promise<boolean> {
@@ -183,110 +184,156 @@ export function Integracoes() {
 // ============================================================================
 // Trazer do aplicativo atual
 // ============================================================================
-type Etapa = "arquivo" | "conferir" | "importando" | "pronto";
+type Etapa = "inicio" | "conferir" | "importando" | "pronto";
 
 async function assinarCom(chave: string, mensagem: string) {
   const k = await crypto.subtle.importKey("raw", hexParaBytes(chave), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(mensagem)));
 }
 
+const ID_VALIDO = /^[A-Za-z0-9._-]{3,40}$/;
+
 export function TrazerDoApp() {
   const { api } = usePortal();
   const avisar = useTorrada();
-  const [etapa, setEtapa] = useState<Etapa>("arquivo");
+  const [etapa, setEtapa] = useState<Etapa>("inicio");
+  const [noAparelho, setNoAparelho] = useState<FonteApp | null | undefined>(undefined);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [senha, setSenha] = useState("");
+  const [verArquivo, setVerArquivo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [ocupado, setOcupado] = useState(false);
-  const [certs, setCerts] = useState<CertDoApp[]>([]);
-  const [chaveApp, setChaveApp] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<"" | "aparelho" | "arquivo" | "trazer">("");
+  const [fonte, setFonte] = useState<FonteApp | null>(null);
   const [simulacao, setSimulacao] = useState<ResultadoImportacao | null>(null);
   const [chaveJa, setChaveJa] = useState(false);
   const [progresso, setProgresso] = useState({ feito: 0, total: 0, falhas: [] as string[] });
 
-  const abrir = async () => {
-    if (!arquivo) return;
-    setErro(null); setOcupado(true);
+  useEffect(() => {
+    let vivo = true;
+    procurarNoAparelho().then((f) => { if (vivo) setNoAparelho(f); }, () => { if (vivo) setNoAparelho(null); });
+    return () => { vivo = false; };
+  }, []);
+
+  const conferir = async (f: FonteApp, qual: "aparelho" | "arquivo") => {
+    setErro(null); setOcupado(qual);
     try {
-      const b = await abrirBackup(arquivo, senha);
-      setCerts(b.certificados);
-      setChaveApp(b.chaves.principal);
-      const [sim, guardada] = await Promise.all([api.importarCertificados(b.certificados.map(paraEnvio), true), api.chaveGuardada()]);
-      setSimulacao(sim);
-      setChaveJa(guardada);
-      setEtapa("conferir");
-    } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
+      const [sim, guardada] = await Promise.all([api.importarCertificados(f.lista, true), api.chaveGuardada()]);
+      setFonte(f); setSimulacao(sim); setChaveJa(guardada); setEtapa("conferir");
+    } catch (e) { setErro((e as Error).message); } finally { setOcupado(""); }
+  };
+
+  const abrirArquivo = async () => {
+    if (!arquivo) return;
+    setErro(null); setOcupado("arquivo");
+    try { await conferir(fonteDoBackup(await abrirBackup(arquivo, senha)), "arquivo"); }
+    catch (e) { setErro((e as Error).message); setOcupado(""); }
   };
 
   const importar = async () => {
-    setErro(null); setOcupado(true);
+    if (!fonte) return;
+    setErro(null); setOcupado("trazer");
     try {
       // 1) chave: conferida com um certificado assinado por ela
-      if (!chaveJa && chaveApp) {
+      const principal = fonte.chaves.principal;
+      if (!chaveJa && principal) {
         let prova: { id: string; codigo: string } | null = null;
-        for (const c of certs) {
+        for (const c of fonte.lista) {
           if (!c.sig || c.origem === "importado") continue;
-          const s = bytesParaHex(await assinarCom(chaveApp, msgCodigo(c.id)));
+          const s = bytesParaHex(await assinarCom(principal, msgCodigo(c.id)));
           if (s === c.sig) { prova = { id: c.id, codigo: codigoDaAssinatura(hexParaBytes(s)) }; break; }
         }
-        await api.guardarChave(chaveApp, prova?.id, prova?.codigo);
+        await api.guardarChave(principal, prova?.id, prova?.codigo);
         setChaveJa(true);
       }
       // 2) certificados, em lotes; nada é sobrescrito
       const novos: string[] = [];
-      for (let i = 0; i < certs.length; i += 100) {
-        const r = await api.importarCertificados(certs.slice(i, i + 100).map(paraEnvio), false);
+      for (let i = 0; i < fonte.lista.length; i += 100) {
+        const r = await api.importarCertificados(fonte.lista.slice(i, i + 100), false);
         novos.push(...r.novos);
       }
-      // 3) imagens: as dos novos e as que ficaram faltando numa vez anterior
+      // 3) imagens, um certificado por vez (as fotos só são lidas na hora)
       setEtapa("importando");
-      const comImagem = certs.filter((c) => /^[A-Za-z0-9._-]{3,40}$/.test(String(c.id)));
+      const ids = fonte.lista.map((c) => String(c.id)).filter((id) => ID_VALIDO.test(id));
       const falhas: string[] = [];
-      setProgresso({ feito: 0, total: comImagem.length, falhas });
+      setProgresso({ feito: 0, total: ids.length, falhas });
       const cache = new Map<string, unknown>();
-      for (let i = 0; i < comImagem.length; i++) {
-        const c = comImagem[i];
+      for (let i = 0; i < ids.length; i++) {
         try {
+          const c = await fonte.pegar(ids[i]);
           const img = await imagemEmAlta(c as CertDesenho, cache);
-          await api.enviarImagem(String(c.id), await imagemParaGuardar(img));
+          await api.enviarImagem(ids[i], await imagemParaGuardar(img));
         } catch (e) {
-          if (!/já foi guardada/.test((e as Error).message)) falhas.push(String(c.id));
+          if (!/já foi guardada/.test((e as Error).message)) falhas.push(ids[i]);
         }
-        setProgresso({ feito: i + 1, total: comImagem.length, falhas: [...falhas] });
+        cache.clear();
+        setProgresso({ feito: i + 1, total: ids.length, falhas: [...falhas] });
       }
       setSimulacao((s) => (s ? { ...s, novos } : s));
       setEtapa("pronto");
       avisar(novos.length ? `${novos.length} certificado(s) trazido(s) do aplicativo.` : "Tudo já estava no portal.");
-    } catch (e) { setErro((e as Error).message); setEtapa("conferir"); } finally { setOcupado(false); }
+    } catch (e) { setErro((e as Error).message); setEtapa("conferir"); } finally { setOcupado(""); }
   };
 
+  const n = noAparelho?.lista.length ?? 0;
   return (
     <section className="coluna" aria-labelledby="t-trazer">
       <div>
         <h2 id="t-trazer" className="titulo-secao">Trazer do aplicativo</h2>
-        <p className="subtitulo">Traz os certificados e a chave do aplicativo atual, pelo backup dele. Nada é apagado do aparelho, e rodar de novo não duplica nada.</p>
+        <p className="subtitulo">Traz os certificados e a chave do aplicativo atual. Nada é apagado do aplicativo, e rodar de novo não duplica nada.</p>
       </div>
 
-      {etapa === "arquivo" && (
-        <Cartao>
-          <form className="formulario" noValidate onSubmit={(e) => { e.preventDefault(); void abrir(); }}>
-            <Passos>
-              <li>No aplicativo atual, abra o <strong>Arquivo de certificados</strong>. Mais abaixo, em <strong>Sincronização entre aparelhos e backup</strong>, toque em <strong>Baixar backup completo</strong>. Ele pede uma senha de pelo menos 8 caracteres e baixa um arquivo <span className="mono">legitt-backup-…json</span>.</li>
-              <li>Escolha esse arquivo aqui e digite a mesma senha. O arquivo é aberto só neste aparelho.</li>
-              <li>O portal mostra quantos certificados vai trazer, antes de gravar qualquer coisa.</li>
-            </Passos>
-            <label className="botao" style={{ alignSelf: "flex-start" }}>
-              <Icone nome="subir" tamanho={18} />{arquivo ? arquivo.name : "Escolher o backup"}
-              <input type="file" accept=".json,application/json" className="so-leitor" onChange={(e) => { setArquivo(e.target.files?.[0] ?? null); e.target.value = ""; }} />
-            </label>
-            <Campo rotulo="Senha do backup" type="password" autoComplete="off" value={senha} onChange={(e) => setSenha(e.target.value)} />
-            {erro && <Faixa tom="erro">{erro}</Faixa>}
-            <Botao type="submit" variante="principal" carregando={ocupado} disabled={!arquivo || senha.length < 1}>Abrir e conferir</Botao>
-          </form>
-        </Cartao>
+      {etapa === "inicio" && (
+        <>
+          <Cartao>
+            <div className="coluna">
+              <h3 className="secao-titulo">Deste aparelho</h3>
+              {noAparelho === undefined ? <p className="secundario">Procurando o aplicativo neste aparelho…</p>
+                : noAparelho ? (
+                  <>
+                    <Faixa tom="ok">Encontrei {n} certificado(s) do aplicativo neste aparelho{noAparelho.chaves.principal ? ", e a chave de assinatura" : ""}.</Faixa>
+                    <Botao variante="principal" icone="subir" carregando={ocupado === "aparelho"} style={{ alignSelf: "flex-start" }}
+                      onClick={() => void conferir(noAparelho, "aparelho")}>Conferir e trazer</Botao>
+                  </>
+                ) : (
+                  <>
+                    <p>Não encontrei o aplicativo neste aparelho. Faça assim, no celular onde estão os certificados:</p>
+                    <Passos>
+                      <li>Abra o aplicativo da Legitt (o ícone da tela inicial).</li>
+                      <li>Toque em <strong>Arquivo</strong> e depois em <strong>Levar ao Portal</strong>.</li>
+                      <li>O portal abre dentro do aplicativo. Entre com seu e-mail e senha e volte aqui, em <strong>Administração › Trazer do aplicativo</strong>.</li>
+                    </Passos>
+                    <p className="pequeno secundario">No iPhone, cada ícone da tela inicial guarda os dados separados. Por isso o portal precisa ser aberto pelo próprio aplicativo.</p>
+                  </>
+                )}
+            </div>
+          </Cartao>
+          {erro && !verArquivo && <Faixa tom="erro">{erro}</Faixa>}
+
+          {!verArquivo ? (
+            <Botao variante="fantasma" style={{ alignSelf: "flex-start" }} onClick={() => { setVerArquivo(true); setErro(null); }}>Prefiro usar um arquivo de backup</Botao>
+          ) : (
+            <Cartao>
+              <form className="formulario" noValidate onSubmit={(e) => { e.preventDefault(); void abrirArquivo(); }}>
+                <h3 className="secao-titulo">Pelo arquivo de backup</h3>
+                <Passos>
+                  <li>No aplicativo atual, abra o <strong>Arquivo de certificados</strong>. Mais abaixo, em <strong>Sincronização entre aparelhos e backup</strong>, toque em <strong>Baixar backup completo</strong> e crie uma senha.</li>
+                  <li>O arquivo <span className="mono">legitt-backup-…json</span> vai para a pasta de downloads (no iPhone, no app <strong>Arquivos</strong>, não na galeria de fotos).</li>
+                  <li>Escolha esse arquivo aqui e digite a mesma senha.</li>
+                </Passos>
+                <label className="botao" style={{ alignSelf: "flex-start" }}>
+                  <Icone nome="subir" tamanho={18} />{arquivo ? arquivo.name : "Escolher o backup"}
+                  <input type="file" accept=".json,application/json" className="so-leitor" onChange={(e) => { setArquivo(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+                </label>
+                <Campo rotulo="Senha do backup" type="password" autoComplete="off" value={senha} onChange={(e) => setSenha(e.target.value)} />
+                {erro && <Faixa tom="erro">{erro}</Faixa>}
+                <Botao type="submit" variante="principal" carregando={ocupado === "arquivo"} disabled={!arquivo || senha.length < 1}>Abrir e conferir</Botao>
+              </form>
+            </Cartao>
+          )}
+        </>
       )}
 
-      {etapa === "conferir" && simulacao && (
+      {etapa === "conferir" && simulacao && fonte && (
         <Cartao>
           <div className="coluna">
             <h3 className="secao-titulo">Conferência antes de gravar</h3>
@@ -294,12 +341,12 @@ export function TrazerDoApp() {
               <li><strong>{simulacao.novos.length}</strong> certificado(s) novo(s) para trazer</li>
               <li><strong>{simulacao.existentes.length}</strong> já estão no portal (ficam como estão)</li>
               {simulacao.invalidos.length > 0 && <li><strong>{simulacao.invalidos.length}</strong> com problema, não serão trazidos: {simulacao.invalidos.map((x) => x.id || "sem número").join(", ")}</li>}
-              <li>Chave de assinatura: {chaveJa ? "já guardada no portal (não muda)" : chaveApp ? "será guardada no cofre do servidor" : "não veio no backup"}</li>
+              <li>Chave de assinatura: {chaveJa ? "já guardada no portal (não muda)" : fonte.chaves.principal ? "será guardada no cofre do servidor" : (fonte.origem === "aparelho" ? "não está neste aparelho" : "não veio no backup")}</li>
             </ul>
             {erro && <Faixa tom="erro">{erro}</Faixa>}
             <div className="linha">
-              <Botao onClick={() => { setEtapa("arquivo"); setSimulacao(null); }}>Voltar</Botao>
-              <Botao variante="principal" carregando={ocupado} onClick={() => void importar()}>
+              <Botao onClick={() => { setEtapa("inicio"); setSimulacao(null); setFonte(null); }}>Voltar</Botao>
+              <Botao variante="principal" carregando={ocupado === "trazer"} onClick={() => void importar()}>
                 {simulacao.novos.length ? `Trazer ${simulacao.novos.length} certificado(s)` : "Só conferir as imagens"}
               </Botao>
             </div>
@@ -310,7 +357,7 @@ export function TrazerDoApp() {
       {(etapa === "importando" || etapa === "pronto") && (
         <Cartao>
           <div className="coluna" aria-live="polite">
-            <h3 className="secao-titulo">{etapa === "pronto" ? "Pronto" : "Guardando as imagens…"}</h3>
+            <h3 className="secao-titulo">{etapa === "pronto" ? "Pronto" : "Guardando as imagens… deixe esta tela aberta"}</h3>
             <div className="progresso" role="progressbar" aria-valuemin={0} aria-valuemax={progresso.total} aria-valuenow={progresso.feito} aria-label="Progresso">
               <span style={{ width: `${progresso.total ? (100 * progresso.feito) / progresso.total : 0}%` }} />
             </div>
@@ -321,7 +368,10 @@ export function TrazerDoApp() {
                   ? `${simulacao.novos.length} certificado(s) trazido(s). Eles já aparecem em Autenticações.`
                   : "Nada novo para trazer: tudo já estava no portal. As imagens que faltavam foram conferidas."}</Faixa>
                 {progresso.falhas.length > 0 && <Faixa tom="atencao">Não deu para guardar a imagem de {progresso.falhas.join(", ")}. Rode a importação de novo para tentar outra vez: nada será duplicado.</Faixa>}
-                <a className="botao" href="#/autenticacoes" style={{ alignSelf: "flex-start" }}>Ver em Autenticações</a>
+                <div className="linha">
+                  <a className="botao" href="#/autenticacoes">Ver em Autenticações</a>
+                  {fonte?.origem === "aparelho" && <a className="botao" href="../">Voltar ao aplicativo</a>}
+                </div>
               </>
             )}
           </div>
@@ -329,10 +379,4 @@ export function TrazerDoApp() {
       )}
     </section>
   );
-}
-
-/** O banco não precisa das fotos nem da imagem antiga (elas viram a imagem guardada). */
-function paraEnvio(c: CertDoApp) {
-  const { fotos: _f, imagemOriginal: _i, ...resto } = c;
-  return resto;
 }

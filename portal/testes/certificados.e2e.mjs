@@ -109,6 +109,7 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   ];
   const arquivo = await backup({ chaves: { principal: CHAVE, todas: [CHAVE, ANTIGA] }, certificados: certsApp }, "senha-do-backup");
   await p.goto(BASE + "#/administracao?secao=trazer");
+  await p.getByRole("button", { name: "Prefiro usar um arquivo de backup" }).click();
   await p.locator('input[type="file"]').setInputFiles({ name: "legitt-backup-2026-12-24.json", mimeType: "application/json", buffer: Buffer.from(arquivo) });
   await p.getByLabel("Senha do backup").fill("senha-errada");
   await p.getByRole("button", { name: "Abrir e conferir" }).click();
@@ -136,6 +137,7 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   console.log("\nRodar de novo não duplica");
   await p.goto(BASE + "#/administracao?secao=trazer");
   await p.reload();
+  await p.getByRole("button", { name: "Prefiro usar um arquivo de backup" }).click();
   await p.locator('input[type="file"]').setInputFiles({ name: "legitt-backup-2026-12-24.json", mimeType: "application/json", buffer: Buffer.from(arquivo) });
   await p.getByLabel("Senha do backup").fill("senha-do-backup");
   await p.getByRole("button", { name: "Abrir e conferir" }).click();
