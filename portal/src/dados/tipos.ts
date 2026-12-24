@@ -66,9 +66,6 @@ export type ResultadoBusca = { tipo: "cliente" | "loja" | "solicitacao" | "pesso
 export type Etapa =
   | { tipo: "entrar"; aviso?: string }
   | { tipo: "definir_senha"; motivo: "convite" | "recuperacao" }
-  | { tipo: "cadastrar_2fa"; obrigatorio: boolean }
-  | { tipo: "verificar_2fa"; fatorId: string }
   | { tipo: "sem_funcao"; perfil: Perfil }
-  | { tipo: "portal"; perfil: Perfil; doisFatores: boolean };
+  | { tipo: "portal"; perfil: Perfil };
 
-export type CadastroTotp = { fatorId: string; qr: string; segredo: string };

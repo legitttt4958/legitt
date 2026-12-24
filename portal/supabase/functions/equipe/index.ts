@@ -134,22 +134,6 @@ Deno.serve(async (req) => {
         });
         return resposta({ link: link.properties.action_link });
       }
-      case "zerar_2fa": {
-        const alvo = String(corpo.id ?? "");
-        if (alvo === quem) throw new Recusa("Para trocar o seu próprio celular, peça a outro administrador.");
-        const { data: u, error: e1 } = await servidor.auth.admin.getUserById(alvo);
-        if (e1 || !u?.user) throw new Recusa("Pessoa não encontrada.", 404);
-        const fatores = u.user.factors ?? [];
-        for (const f of fatores) {
-          const { error } = await servidor.auth.admin.mfa.deleteFactor({ userId: alvo, id: f.id });
-          if (error) throw error;
-        }
-        await servidor.rpc("registrar", {
-          p_acao: "equipe.zerar_2fa", p_alvo: u.user.email ?? alvo, p_antes: { fatores: fatores.length },
-          p_depois: { fatores: 0 }, p_motivo: String(corpo.motivo ?? ""), p_quem: quem,
-        });
-        return resposta({ removidos: fatores.length });
-      }
       default:
         throw new Recusa("Ação desconhecida.");
     }

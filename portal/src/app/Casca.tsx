@@ -163,8 +163,8 @@ function Avisos() {
   );
 }
 
-function MenuPerfil({ abrirSeguranca }: { abrirSeguranca: () => void }) {
-  const { api, perfil, doisFatores } = usePortal();
+function MenuPerfil() {
+  const { api, perfil } = usePortal();
   return (
     <Popover rotulo="Seu perfil"
       botao={(aberto, alternar) => (
@@ -172,7 +172,7 @@ function MenuPerfil({ abrirSeguranca }: { abrirSeguranca: () => void }) {
           <span className="avatar" aria-hidden="true">{iniciais(perfil.nome || perfil.email)}</span>
         </button>
       )}>
-      {(fechar) => (
+      {() => (
         <>
           <div className="popover__item">
             <strong>{perfil.nome || perfil.email}</strong>
@@ -180,10 +180,6 @@ function MenuPerfil({ abrirSeguranca }: { abrirSeguranca: () => void }) {
             <span style={{ marginTop: 6 }}><Etiqueta tom="neutra" icone={null}>{perfil.papel ? NOME_PAPEL[perfil.papel] : "Sem função"}</Etiqueta></span>
           </div>
           <div className="popover__item">
-            <button className="mais-item" style={{ minHeight: 44, border: 0 }} onClick={() => { fechar(); abrirSeguranca(); }}>
-              <Icone nome="celular" /> Verificação em duas etapas
-              <span className="seta"><Etiqueta tom={doisFatores ? "ok" : "neutra"} icone={doisFatores ? "certo" : null}>{doisFatores ? "Ativa" : "Desligada"}</Etiqueta></span>
-            </button>
             <button className="mais-item" style={{ minHeight: 44, border: 0 }} onClick={() => void api.sair()}>
               <Icone nome="sair" /> Sair
             </button>
@@ -191,19 +187,6 @@ function MenuPerfil({ abrirSeguranca }: { abrirSeguranca: () => void }) {
         </>
       )}
     </Popover>
-  );
-}
-
-function JanelaSeguranca({ aberta, fechar }: { aberta: boolean; fechar: () => void }) {
-  const { doisFatores, perfil, recarregarSessao } = usePortal();
-  return (
-    <Janela titulo="Verificação em duas etapas" aberta={aberta} fechar={fechar}
-      pe={!doisFatores ? <><Botao onClick={fechar}>Agora não</Botao><Botao variante="principal" onClick={() => { fechar(); sessionStorage.setItem("legitt-portal:cadastrar-2fa", "1"); recarregarSessao(); }}>Ativar</Botao></> : <Botao onClick={fechar}>Fechar</Botao>}>
-      {doisFatores
-        ? <p>Está ativa. Ao entrar, o portal pede a senha e o código do app autenticador do seu celular.</p>
-        : <p>Além da senha, o portal passa a pedir um código do seu celular ao entrar. {perfil.papel === "admin" ? "Para administradores é obrigatório." : "É opcional para a sua função, mas recomendado."}</p>}
-      {doisFatores && <p className="pequeno secundario">Trocou de celular? Peça a um administrador para zerar a sua verificação em Administração › Equipe.</p>}
-    </Janela>
   );
 }
 
@@ -215,7 +198,6 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
   const naFila = useResumoFila();
   const [busca, setBusca] = useState(false);
   const [mais, setMais] = useState(false);
-  const [seguranca, setSeguranca] = useState(false);
   const avisar = useTorrada();
 
   useEffect(() => {
@@ -251,7 +233,7 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
             <Botao className="so-celular" variante="fantasma" soIcone icone="busca" aria-label="Buscar" onClick={() => setBusca(true)} />
             {RECURSOS.novaSolicitacao && <Botao className="so-computador" variante="principal" icone="nova">Nova solicitação</Botao>}
             <Avisos />
-            <span className="so-computador"><MenuPerfil abrirSeguranca={() => setSeguranca(true)} /></span>
+            <span className="so-computador"><MenuPerfil /></span>
           </div>
         </div>
         <nav className="abas so-computador" aria-label="Abas do portal">
@@ -321,9 +303,6 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
               <Icone nome={a.icone} /> {a.nome} <span className="seta"><Icone nome="seta" tamanho={16} /></span>
             </a>
           ))}
-          <button className="mais-item" onClick={() => { setMais(false); setSeguranca(true); }}>
-            <Icone nome="celular" /> Verificação em duas etapas <span className="seta"><Icone nome="seta" tamanho={16} /></span>
-          </button>
           <button className="mais-item" onClick={() => { setMais(false); void api.sair().then(() => avisar("Você saiu do portal.")); }}>
             <Icone nome="sair" /> Sair
           </button>
@@ -331,7 +310,6 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
       </Janela>
 
       <Busca aberta={busca} fechar={() => setBusca(false)} />
-      <JanelaSeguranca aberta={seguranca} fechar={() => setSeguranca(false)} />
     </div>
   );
 }

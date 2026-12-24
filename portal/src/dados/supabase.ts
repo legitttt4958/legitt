@@ -2,7 +2,7 @@
 import { createClient, FunctionsHttpError, type SupabaseClient } from "@supabase/supabase-js";
 import { SUPABASE_CHAVE, SUPABASE_URL } from "../config";
 import { ErroPortal, resumoVazio, type Backend } from "./backend";
-import type { Aviso, CadastroTotp, Cliente, Estado, Etapa, Papel, Perfil, Registro, Resumo, ResultadoBusca, Solicitacao } from "./tipos";
+import type { Aviso, Cliente, Estado, Etapa, Papel, Perfil, Registro, Resumo, ResultadoBusca, Solicitacao } from "./tipos";
 
 // ---------------------------------------------------------------------------
 // Volta de um link de convite ou de senha nova.
@@ -33,7 +33,6 @@ function traduzir(e: unknown): Error {
   const cod = (e as { code?: string })?.code ?? "";
   if (/Invalid login credentials/i.test(m)) return new ErroPortal("E-mail ou senha incorretos.");
   if (/banned|user_banned/i.test(m + cod)) return new ErroPortal("Este acesso foi desativado. Fale com um administrador.");
-  if (/Invalid TOTP|invalid.*code|mfa_verification_failed/i.test(m + cod)) return new ErroPortal("Código incorreto ou vencido. Confira o app autenticador e digite o código atual.");
   if (/weak|Password should/i.test(m + cod)) return new ErroPortal("Senha fraca. Use pelo menos 10 caracteres, misturando letras e números.");
   if (/same_password|should be different/i.test(m + cod)) return new ErroPortal("A senha nova precisa ser diferente da anterior.");
   if (/Failed to fetch|NetworkError|fetch failed|Load failed/i.test(m)) return new ErroPortal("Sem conexão com o servidor. Confira a internet e tente de novo.");
@@ -97,15 +96,10 @@ export function criarBackendSupabase(): Backend {
 
       const { data: perfil, error } = await sb.from("perfis").select("*").eq("id", s.user.id).maybeSingle();
       if (error) throw traduzir(error);
-      const fatores = await sb.auth.mfa.listFactors();
-      const verificado = (fatores.data?.totp ?? []).find((f) => f.status === "verified");
-      const aal = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (verificado && aal.data?.currentLevel !== "aal2") return { tipo: "verificar_2fa", fatorId: verificado.id };
       if (!perfil || !perfil.ativo || !perfil.papel) {
         return { tipo: "sem_funcao", perfil: perfil ?? { id: s.user.id, nome: "", email: s.user.email ?? "", papel: null, loja_id: null, ativo: false, criado_em: "" } };
       }
-      if (perfil.papel === "admin" && !verificado) return { tipo: "cadastrar_2fa", obrigatorio: true };
-      return { tipo: "portal", perfil: perfil as Perfil, doisFatores: Boolean(verificado) };
+      return { tipo: "portal", perfil: perfil as Perfil };
     },
 
     aoMudarSessao(cb) {
@@ -129,26 +123,6 @@ export function criarBackendSupabase(): Backend {
       const { error } = await sb.auth.updateUser({ password: senha });
       if (error) throw traduzir(error);
       sessionStorage.removeItem(CHAVE_SENHA_PENDENTE);
-    },
-
-    async cadastrarTotp(): Promise<CadastroTotp> {
-      // Cadastros que ficaram pela metade atrapalham um novo: removidos antes
-      const atuais = await sb.auth.mfa.listFactors();
-      for (const f of atuais.data?.all ?? []) {
-        if (f.factor_type === "totp" && f.status !== "verified") await sb.auth.mfa.unenroll({ factorId: f.id });
-      }
-      const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: `Celular ${new Date().toLocaleDateString("pt-BR")} ${Date.now() % 10000}`, issuer: "Portal Legitt" });
-      if (error) throw traduzir(error);
-      return { fatorId: data.id, qr: data.totp.qr_code, segredo: data.totp.secret };
-    },
-
-    async confirmarTotp(fatorId, codigo) {
-      const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: fatorId, code: codigo.replace(/\D/g, "") });
-      if (error) throw traduzir(error);
-    },
-
-    async removerTotpPendente(fatorId) {
-      await sb.auth.mfa.unenroll({ factorId: fatorId }).catch(() => undefined);
     },
 
     async resumo(): Promise<Resumo> {
@@ -221,10 +195,6 @@ export function criarBackendSupabase(): Backend {
     async linkSenha(id) {
       const r = await chamarFuncao<{ link: string }>({ acao: "link_senha", id });
       return r.link;
-    },
-    async zerarDoisFatores(id, motivo) {
-      const r = await chamarFuncao<{ removidos: number }>({ acao: "zerar_2fa", id, motivo });
-      return r.removidos;
     },
   };
   return api;

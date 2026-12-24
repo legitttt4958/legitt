@@ -8,7 +8,7 @@ import { CabecaPagina } from "./Abas";
 
 const PAPEIS: Papel[] = ["admin", "autenticador", "atendimento", "loja"];
 const DESCRICAO_PAPEL: Record<Papel, string> = {
-  admin: "Tudo, inclusive financeiro e equipe. Entra com código do celular.",
+  admin: "Tudo, inclusive financeiro e equipe.",
   autenticador: "Fila, análise, emissão, autenticações e o próprio desempenho.",
   atendimento: "Solicitações, CRM, reenvio de certificado e confirmação de pagamento.",
   loja: "Envia peças e vê só as próprias solicitações, certificados e saldo.",
@@ -92,31 +92,26 @@ function JanelaPessoa({ pessoa, fechar, lojas, aoMudar }: { pessoa: Perfil | nul
   const [ativo, setAtivo] = useState(true);
   const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState<string | null>(null);
-  const [ocupado, setOcupado] = useState<"" | "salvar" | "link" | "2fa">("");
+  const [ocupado, setOcupado] = useState<"" | "salvar" | "link">("");
   const [linkSenha, setLinkSenha] = useState<string | null>(null);
-  const [confirmar2fa, setConfirmar2fa] = useState(false);
   useEffect(() => {
     if (pessoa) {
       setPapel(pessoa.papel ?? "autenticador"); setLoja(pessoa.loja_id ?? ""); setAtivo(pessoa.ativo || !pessoa.papel);
-      setMotivo(""); setErro(null); setLinkSenha(null); setConfirmar2fa(false);
+      setMotivo(""); setErro(null); setLinkSenha(null);
     }
   }, [pessoa]);
   if (!pessoa) return null;
   const souEu = pessoa.id === eu.id;
   const mudou = papel !== pessoa.papel || ativo !== pessoa.ativo || (papel === "loja" && loja !== (pessoa.loja_id ?? ""));
-  const executar = async (qual: "salvar" | "link" | "2fa") => {
+  const executar = async (qual: "salvar" | "link") => {
     setErro(null); setOcupado(qual);
     try {
       if (qual === "salvar") {
         await api.alterarPessoa({ id: pessoa.id, papel, loja_id: papel === "loja" ? loja : null, ativo, motivo: motivo.trim() });
         avisar("Alteração salva.");
         aoMudar(); fechar();
-      } else if (qual === "link") {
-        setLinkSenha(await api.linkSenha(pessoa.id));
       } else {
-        const n = await api.zerarDoisFatores(pessoa.id, motivo.trim());
-        avisar(n ? "Verificação zerada. No próximo acesso, a pessoa cadastra o celular de novo." : "Essa pessoa não tinha celular cadastrado.");
-        setConfirmar2fa(false);
+        setLinkSenha(await api.linkSenha(pessoa.id));
       }
     } catch (e) { setErro((e as Error).message); } finally { setOcupado(""); }
   };
@@ -143,18 +138,6 @@ function JanelaPessoa({ pessoa, fechar, lojas, aoMudar }: { pessoa: Perfil | nul
         <div className="coluna" style={{ gap: 8 }}>
           <span className="rotulo">Acesso</span>
           <Botao icone="chave" onClick={() => void executar("link")} carregando={ocupado === "link"}>Gerar link de senha nova</Botao>
-          {!souEu && !confirmar2fa && <Botao icone="celular" onClick={() => setConfirmar2fa(true)}>Zerar verificação em duas etapas</Botao>}
-          {confirmar2fa && (
-            <Faixa tom="atencao">
-              <div className="coluna" style={{ gap: 10 }}>
-                <span>Use quando a pessoa trocar ou perder o celular. No próximo acesso, ela cadastra o celular de novo.</span>
-                <div className="linha">
-                  <Botao tamanho="pequeno" onClick={() => setConfirmar2fa(false)}>Cancelar</Botao>
-                  <Botao tamanho="pequeno" variante="perigo" onClick={() => void executar("2fa")} carregando={ocupado === "2fa"}>Zerar agora</Botao>
-                </div>
-              </div>
-            </Faixa>
-          )}
         </div>
       )}
     </Janela>
@@ -204,7 +187,6 @@ function descrever(r: Registro): string {
   switch (r.acao) {
     case "equipe.primeiro_admin": return "Primeira conta do portal: administrador";
     case "equipe.link_senha": return "Gerou link de senha nova";
-    case "equipe.zerar_2fa": return "Zerou a verificação em duas etapas";
     case "equipe.alteracao": {
       const a = r.antes ?? {}, d = r.depois ?? {};
       const partes: string[] = [];

@@ -1,10 +1,10 @@
-// Telas de entrada: login, senha nova, verificação em duas etapas, sem função
+// Telas de entrada: login, senha nova, sem função
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Logo } from "../marca/Logo";
 import { Botao, Campo, Faixa } from "../ui/componentes";
 import { SLOGAN, INSTAGRAM } from "../config";
 import type { Backend } from "../dados/backend";
-import type { CadastroTotp, Perfil } from "../dados/tipos";
+import type { Perfil } from "../dados/tipos";
 import { NOME_PAPEL } from "../dados/tipos";
 
 function Moldura({ titulo, texto, children, rodape }: { titulo: string; texto?: ReactNode; children: ReactNode; rodape?: ReactNode }) {
@@ -82,70 +82,6 @@ export function TelaDefinirSenha({ api, motivo, aoConcluir }: { api: Backend; mo
           erro={diferente ? "As duas senhas não são iguais." : null} />
         {erro && <Faixa tom="erro">{erro}</Faixa>}
         <Botao type="submit" variante="principal" largo carregando={ocupado} disabled={senha.length < 10 || senha !== repetir}>Salvar senha</Botao>
-      </form>
-    </Moldura>
-  );
-}
-
-function CampoCodigo({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
-  return (
-    <Campo rotulo="Código de 6 números" className="entrada--codigo" inputMode="numeric" autoComplete="one-time-code" maxLength={7}
-      value={valor} onChange={(e) => mudar(e.target.value.replace(/\D/g, "").slice(0, 6))} data-foco-inicial autoFocus />
-  );
-}
-
-export function TelaCadastrarDoisFatores({ api, obrigatorio, aoConcluir, aoSair }: { api: Backend; obrigatorio: boolean; aoConcluir: () => void; aoSair: () => void }) {
-  const [cadastro, setCadastro] = useState<CadastroTotp | null>(null);
-  const [codigo, setCodigo] = useState("");
-  const { erro, ocupado, enviar } = useEnvio();
-  const iniciar = () => void enviar(async () => setCadastro(await api.cadastrarTotp()));
-  return (
-    <Moldura
-      titulo="Verificação em duas etapas"
-      texto={obrigatorio
-        ? "Administradores entram com a senha e com um código do celular. Faça este cadastro uma vez."
-        : "Além da senha, o portal vai pedir um código do seu celular ao entrar."}
-      rodape={<button className="botao botao--fantasma botao--pequeno" onClick={aoSair} type="button">Sair</button>}
-    >
-      {!cadastro ? (
-        <div className="coluna">
-          <ol className="coluna" style={{ paddingLeft: 20, margin: 0, gap: 8 }}>
-            <li>Instale no celular um app autenticador, como Google Authenticator ou Microsoft Authenticator.</li>
-            <li>Toque em "Começar" e leia com o app o quadrado que vai aparecer.</li>
-            <li>Digite aqui o código de 6 números que o app mostrar.</li>
-          </ol>
-          {erro && <Faixa tom="erro">{erro}</Faixa>}
-          <Botao variante="principal" largo onClick={iniciar} carregando={ocupado}>Começar</Botao>
-        </div>
-      ) : (
-        <form className="formulario" noValidate onSubmit={(e) => { e.preventDefault(); void enviar(async () => { await api.confirmarTotp(cadastro.fatorId, codigo); aoConcluir(); }); }}>
-          <div className="qr-caixa" aria-label="Quadrado para ler com o app autenticador">
-            <img src={cadastro.qr} alt="Código para ler com o app autenticador" />
-          </div>
-          <div className="campo">
-            <span className="campo__rotulo">Não consegue ler? Digite esta chave no app:</span>
-            <code className="segredo">{cadastro.segredo.replace(/(.{4})/g, "$1 ").trim()}</code>
-          </div>
-          <CampoCodigo valor={codigo} mudar={setCodigo} />
-          {erro && <Faixa tom="erro">{erro}</Faixa>}
-          <Botao type="submit" variante="principal" largo carregando={ocupado} disabled={codigo.length !== 6}>Confirmar</Botao>
-        </form>
-      )}
-    </Moldura>
-  );
-}
-
-export function TelaVerificarDoisFatores({ api, fatorId, aoConcluir, aoSair }: { api: Backend; fatorId: string; aoConcluir: () => void; aoSair: () => void }) {
-  const [codigo, setCodigo] = useState("");
-  const { erro, ocupado, enviar } = useEnvio();
-  return (
-    <Moldura titulo="Código do celular" texto="Abra o app autenticador e digite o código do Portal Legitt."
-      rodape={<span>Trocou de celular? Peça a outro administrador para zerar a sua verificação. <button className="botao botao--fantasma botao--pequeno" onClick={aoSair} type="button">Sair</button></span>}>
-      {api.demo && <Faixa>Demonstração: digite qualquer código de 6 números.</Faixa>}
-      <form className="formulario" noValidate onSubmit={(e) => { e.preventDefault(); void enviar(async () => { await api.confirmarTotp(fatorId, codigo); aoConcluir(); }); }}>
-        <CampoCodigo valor={codigo} mudar={setCodigo} />
-        {erro && <Faixa tom="erro">{erro}</Faixa>}
-        <Botao type="submit" variante="principal" largo carregando={ocupado} disabled={codigo.length !== 6}>Confirmar</Botao>
       </form>
     </Moldura>
   );

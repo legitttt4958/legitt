@@ -2,7 +2,7 @@
 // consultando o banco direto, sem passar pelas telas.
 import { beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { conta, duasEtapas, servidor, status, visitante, zerarBanco } from "./ambiente";
+import { conta, servidor, status, visitante, zerarBanco } from "./ambiente";
 
 let admin: { id: string; cli: SupabaseClient };
 let autenticador: { id: string; cli: SupabaseClient };
@@ -48,24 +48,14 @@ beforeAll(async () => {
   for (const p of [autenticador, atendimento, lojaA, lojaB]) await p.cli.auth.refreshSession();
 }, 180_000);
 
-describe("primeira conta e verificação em duas etapas", () => {
+describe("primeira conta e entrada só com senha", () => {
   it("a primeira conta do portal vira administrador; as outras nascem sem função", async () => {
     const { data } = await servidor().from("perfis").select("email,papel,ativo").order("criado_em");
     expect(data![0]).toMatchObject({ email: "admin@teste.legitt", papel: "admin", ativo: true });
     expect(data!.find((p) => p.email === "ninguem@teste.legitt")).toMatchObject({ papel: null, ativo: false });
   });
 
-  it("administrador sem a segunda etapa só vê o próprio perfil", async () => {
-    const { data: perfis } = await admin.cli.from("perfis").select("email");
-    expect(perfis!.map((p) => p.email)).toEqual(["admin@teste.legitt"]);
-    const { data: clientes } = await admin.cli.from("clientes").select("id");
-    expect(clientes).toEqual([]);
-    const r = await equipe(admin.cli, { acao: "alterar", id: autenticador.id, papel: "admin", ativo: true });
-    expect(r.status).toBe(403);
-  });
-
-  it("depois da segunda etapa, o administrador vê tudo", async () => {
-    await duasEtapas(admin.cli);
+  it("o administrador entra só com e-mail e senha e vê tudo", async () => {
     const { data: perfis } = await admin.cli.from("perfis").select("email");
     expect(perfis!.length).toBe(6);
     const { data: clientes } = await admin.cli.from("clientes").select("nome");
@@ -229,12 +219,11 @@ describe("administração da equipe", () => {
     expect(d.error).not.toBeNull();
   });
 
-  it("link de senha nova e zerar verificação em duas etapas", async () => {
+  it("link de senha nova", async () => {
     const l = await equipe(admin.cli, { acao: "link_senha", id: autenticador.id });
     expect(l.corpo.link).toMatch(/type=recovery/);
-    await duasEtapas(autenticador.cli);
-    const z = await equipe(admin.cli, { acao: "zerar_2fa", id: autenticador.id, motivo: "Trocou de celular" });
-    expect(z.corpo).toEqual({ removidos: 1 });
+    const z = await equipe(admin.cli, { acao: "zerar_2fa", id: autenticador.id });
+    expect(z.status).toBe(400);
   });
 });
 

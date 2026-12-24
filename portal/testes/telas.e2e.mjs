@@ -13,22 +13,6 @@ const FOTOS = process.env.FOTOS || "";
 let ok = 0, falhas = 0;
 const conferir = (cond, texto) => { if (cond) { ok++; console.log("  ok  ", texto); } else { falhas++; console.log("  FALHOU", texto); } };
 
-function base32(s) {
-  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"; let bits = "";
-  for (const c of s.replace(/=+$/, "").replace(/\s/g, "").toUpperCase()) bits += A.indexOf(c).toString(2).padStart(5, "0");
-  const out = new Uint8Array(Math.floor(bits.length / 8));
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
-  return out;
-}
-async function totp(segredo, desvio = 0) {
-  const contador = Math.floor(Date.now() / 1000 / 30) + desvio;
-  const msg = new Uint8Array(8); new DataView(msg.buffer).setUint32(4, contador);
-  const k = await crypto.subtle.importKey("raw", base32(segredo), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
-  const h = new Uint8Array(await crypto.subtle.sign("HMAC", k, msg)); const o = h[19] & 15;
-  return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, "0");
-}
-const esperarTrocaDeCodigo = async () => { const s = (Date.now() / 1000) % 30; if (s > 26) await new Promise((r) => setTimeout(r, (31 - s) * 1000)); };
-
 async function semRolagemLateral(p) {
   return p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 }
@@ -52,7 +36,7 @@ async function acessibilidade(p, nome) {
     return p;
   };
 
-  console.log("\nEntrada e verificação em duas etapas (administrador)");
+  console.log("\nEntrada só com e-mail e senha (administrador)");
   const p = await nova();
   await p.goto(BASE);
   await p.getByRole("heading", { name: "Portal do Autenticador" }).waitFor();
@@ -65,21 +49,8 @@ async function acessibilidade(p, nome) {
   conferir(true, "senha errada mostra mensagem clara");
   await p.getByLabel("Senha").fill("senha-do-dono-123");
   await p.getByRole("button", { name: "Entrar" }).click();
-  await p.getByRole("heading", { name: "Verificação em duas etapas" }).waitFor();
-  conferir(true, "administrador é levado a cadastrar o celular");
-  await p.getByRole("button", { name: "Começar" }).click();
-  const segredo = (await p.locator("code.segredo").innerText()).replace(/\s/g, "");
-  conferir(await p.locator(".qr-caixa img").isVisible(), "quadrado para o app autenticador aparece");
-  if (FOTOS) await p.screenshot({ path: `${FOTOS}/portal-fase1-2fa.png` });
-  await p.getByLabel("Código de 6 números").fill("000000");
-  await p.getByRole("button", { name: "Confirmar" }).click();
-  await p.getByText(/Código incorreto/).waitFor();
-  conferir(true, "código errado é recusado");
-  await esperarTrocaDeCodigo();
-  await p.getByLabel("Código de 6 números").fill(await totp(segredo));
-  await p.getByRole("button", { name: "Confirmar" }).click();
   await p.getByRole("heading", { name: /Olá, Dono/ }).waitFor();
-  conferir(true, "depois do código, abre o Dashboard");
+  conferir(true, "administrador entra direto com e-mail e senha, sem código do celular");
   const abas = await p.locator(".abas .aba").allInnerTexts();
   conferir(abas.length === 9 && abas[1].startsWith("Fila"), `administrador vê as 9 abas (${abas.map((a) => a.split("\n")[0]).join(", ")})`);
   conferir(await p.locator(".topo__titulo").innerText() === "Portal do Autenticador", "topo mostra Portal do Autenticador");
@@ -201,12 +172,8 @@ async function acessibilidade(p, nome) {
   await p.getByLabel("E-mail").fill("dono@teste.legitt");
   await p.getByLabel("Senha").fill("senha-do-dono-123");
   await p.getByRole("button", { name: "Entrar" }).click();
-  await p.getByRole("heading", { name: "Código do celular" }).waitFor();
-  await esperarTrocaDeCodigo();
-  await p.getByLabel("Código de 6 números").fill(await totp(segredo));
-  await p.getByRole("button", { name: "Confirmar" }).click();
   await p.getByRole("navigation", { name: "Abas do portal" }).waitFor({ timeout: 8000 }).catch(async () => { console.log("TELA:", (await p.locator("body").innerText()).slice(0, 600)); throw new Error("não entrou"); });
-  conferir(true, "novo acesso pede o código do celular e entra");
+  conferir(true, "novo acesso entra só com e-mail e senha");
 
   console.log("\nSem internet");
   await p.context().setOffline(true);

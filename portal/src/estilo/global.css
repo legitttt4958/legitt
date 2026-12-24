@@ -395,9 +395,6 @@ select.entrada {
 .entrada-marca { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 .slogan { color: var(--texto-2); font-size: 14px; letter-spacing: 0.01em; }
 .formulario { display: flex; flex-direction: column; gap: 16px; }
-.qr-caixa { background: #ffffff; border-radius: var(--raio-p); padding: 12px; width: 196px; height: 196px; align-self: center; }
-.qr-caixa svg, .qr-caixa img { width: 100%; height: 100%; }
-.segredo { font-size: 13px; letter-spacing: 0.08em; word-break: break-all; padding: 10px 12px; border-radius: var(--raio-p); background: var(--elevado); border: 1px solid var(--borda); }
 
 /* --- Utilidades de layout ----------------------------------------------- */
 .linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

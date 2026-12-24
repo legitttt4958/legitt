@@ -42,7 +42,6 @@ const registro: Registro[] = [
 export function criarBackendDemo(): Backend {
   let papelAtual: Papel = "admin";
   let logado = false;
-  let verificado = false;
   const ouvintes = new Set<() => void>();
   const avisar = () => ouvintes.forEach((f) => setTimeout(f, 0));
   const eu = () => pessoas.find((p) => p.papel === papelAtual)!;
@@ -53,8 +52,7 @@ export function criarBackendDemo(): Backend {
     async etapa(): Promise<Etapa> {
       await espera(60);
       if (!logado) return { tipo: "entrar" };
-      if (papelAtual === "admin" && !verificado) return { tipo: "verificar_2fa", fatorId: "demo" };
-      return { tipo: "portal", perfil: eu(), doisFatores: papelAtual === "admin" };
+      return { tipo: "portal", perfil: eu() };
     },
     aoMudarSessao(cb) { ouvintes.add(cb); return () => { ouvintes.delete(cb); }; },
     async entrar(email, senha) {
@@ -62,15 +60,8 @@ export function criarBackendDemo(): Backend {
       if (!email.includes("@") || senha.length < 1) throw new ErroPortal("E-mail ou senha incorretos.");
       logado = true; avisar();
     },
-    async sair() { logado = false; verificado = false; papelAtual = "admin"; avisar(); },
+    async sair() { logado = false; papelAtual = "admin"; avisar(); },
     async definirSenha() { await espera(); },
-    async cadastrarTotp() { throw new ErroPortal("Na demonstração não há cadastro de celular."); },
-    async confirmarTotp(_f, codigo) {
-      await espera();
-      if (!/^\d{6}$/.test(codigo.replace(/\D/g, ""))) throw new ErroPortal("Digite os 6 números do código.");
-      verificado = true; avisar();
-    },
-    async removerTotpPendente() {},
     async resumo() {
       const r = resumoVazio();
       for (const s of visiveis()) r[s.estado as Estado]++;
@@ -111,7 +102,6 @@ export function criarBackendDemo(): Backend {
       return { ...p };
     },
     async linkSenha() { await espera(); return "https://exemplo.invalid/senha-de-demonstracao"; },
-    async zerarDoisFatores() { await espera(); return 1; },
-    async trocarPessoaDemo(papel) { papelAtual = papel; verificado = true; avisar(); },
+    async trocarPessoaDemo(papel) { papelAtual = papel; avisar(); },
   };
 }
