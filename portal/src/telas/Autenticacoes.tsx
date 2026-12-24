@@ -16,6 +16,7 @@ import {
   bytesParaBase64, imagemEmAlta, imagemGuardadaComoDataUrl, imagemParaGuardar, paraDesenho, pdfDaImagem, semPrefixo,
 } from "../certificado/arquivos";
 import { CabecaPagina } from "./Abas";
+import { TrazerDaGaleria } from "./Galeria";
 
 const MAX_FOTOS = 6;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -25,6 +26,7 @@ export function Autenticacoes({ rota }: { rota: Rota }) {
   const { perfil } = usePortal();
   const podeEmitir = perfil.papel === "admin" || perfil.papel === "autenticador";
   if (rota.params.has("novo") && podeEmitir) return <Emissao />;
+  if (rota.params.has("galeria") && perfil.papel === "admin") return <TrazerDaGaleria />;
   return <Arquivo rota={rota} podeEmitir={podeEmitir} />;
 }
 
@@ -59,7 +61,10 @@ function Arquivo({ rota, podeEmitir }: { rota: Rota; podeEmitir: boolean }) {
       <CabecaPagina
         titulo="Autenticações"
         texto={perfil.papel === "loja" ? "Certificados das peças da sua loja." : "Arquivo completo de certificados."}
-        acoes={podeEmitir ? <a className="botao botao--principal" href={link("autenticacoes", { novo: "1" })}><Icone nome="nova" tamanho={18} />Emitir certificado</a> : undefined}
+        acoes={podeEmitir ? <>
+          {perfil.papel === "admin" && <a className="botao" href={link("autenticacoes", { galeria: "1" })}><Icone nome="foto" tamanho={18} />Trazer da galeria</a>}
+          <a className="botao botao--principal" href={link("autenticacoes", { novo: "1" })}><Icone nome="nova" tamanho={18} />Emitir certificado</a>
+        </> : undefined}
       />
       <div className="coluna">
         <Campo rotulo="Buscar certificado" ocultarRotulo type="search" placeholder="Buscar por número, código, marca ou titular" value={termo} onChange={(e) => setTermo(e.target.value)} />
@@ -75,7 +80,7 @@ function Arquivo({ rota, podeEmitir }: { rota: Rota; podeEmitir: boolean }) {
             ? (busca || veredito
               ? <Vazio icone="busca" titulo="Nenhum certificado encontrado" texto="Confira o que foi digitado ou limpe o filtro." />
               : <Vazio icone="selo" titulo="Nenhum certificado no portal ainda"
-                  texto={podeEmitir ? "Emita o primeiro certificado ou traga os do aplicativo atual (Administração › Trazer do aplicativo)." : "Os certificados aparecem aqui assim que forem emitidos."}
+                  texto={podeEmitir ? "Emita o primeiro certificado, traga os antigos pelas imagens (Trazer da galeria) ou os do aplicativo atual (Administração › Trazer do aplicativo)." : "Os certificados aparecem aqui assim que forem emitidos."}
                   acao={podeEmitir ? <a className="botao botao--principal" href={link("autenticacoes", { novo: "1" })}>Emitir certificado</a> : undefined} />)
             : <>
                 <p className="pequeno secundario">{lista.dados!.length === 300 ? "Mostrando os 300 mais recentes. Use a busca para achar os mais antigos." : `${lista.dados!.length} certificado(s)`}</p>
@@ -129,7 +134,7 @@ function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () =>
               <div className="coluna">
                 <div className="linha">
                   <Etiqueta tom={c.veredito === "autentico" ? "ok" : "erro"}>{NOME_VEREDITO[c.veredito]}</Etiqueta>
-                  {c.origem === "importado" && <Etiqueta tom="neutra" icone={null}>Veio do aplicativo</Etiqueta>}
+                  {c.origem === "importado" && <Etiqueta tom="neutra" icone={null}>{(c.dados as { fonte?: string } | null)?.fonte === "galeria" ? "Veio da galeria" : "Veio do aplicativo"}</Etiqueta>}
                 </div>
                 <dl className="dados">
                   <Dado rotulo="Peça">{[c.marca, c.modelo, c.categoria].filter(Boolean).join(" · ") || "—"}</Dado>

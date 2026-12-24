@@ -309,6 +309,13 @@ export function TrazerDoApp() {
           </Cartao>
           {erro && !verArquivo && <Faixa tom="erro">{erro}</Faixa>}
 
+          <Cartao>
+            <div className="coluna">
+              <h3 className="secao-titulo">Da galeria de fotos</h3>
+              <p>Tem certificados antigos só como imagem (foto ou captura de tela)? Escolha as imagens na galeria: o portal lê cada uma e você confere antes de salvar.</p>
+              <a className="botao" href="#/autenticacoes?galeria=1" style={{ alignSelf: "flex-start" }}><Icone nome="foto" tamanho={18} />Trazer da galeria</a>
+            </div>
+          </Cartao>
           {!verArquivo ? (
             <Botao variante="fantasma" style={{ alignSelf: "flex-start" }} onClick={() => { setVerArquivo(true); setErro(null); }}>Prefiro usar um arquivo de backup</Botao>
           ) : (

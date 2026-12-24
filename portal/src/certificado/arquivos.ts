@@ -1,6 +1,6 @@
 // Imagem, PDF e envio do certificado, sempre com o desenho do aplicativo atual.
 import type { Certificado } from "../dados/tipos";
-import { DPR, IMG_H, IMG_W, gerarImagem, montarPdf, type CertDesenho, type FotoCert } from "./desenho";
+import { DPR, IMG_H, IMG_W, dimensoesJpeg, gerarImagem, montarPdf, type CertDesenho, type FotoCert } from "./desenho";
 
 /** Junta o que está no banco com as fotos (que só existem no aparelho na hora da emissão). */
 export function paraDesenho(c: Certificado, fotos: FotoCert[] = []): CertDesenho {
@@ -14,7 +14,14 @@ export function imagemEmAlta(d: CertDesenho, cache: Map<string, unknown> = new M
 
 /** PDF com os mesmos dados do aplicativo atual. */
 export function pdfDaImagem(imagem: string, d: { id: string; marca?: unknown; modelo?: unknown }): Uint8Array<ArrayBuffer> {
-  return montarPdf(imagem, IMG_W, IMG_H, {
+  // imagens trazidas da galeria podem ter outra proporção: a página segue a imagem
+  let w = IMG_W, h = IMG_H;
+  try {
+    const bin = atob(semPrefixo(imagem).slice(0, 87380)); // os primeiros 64 KB bastam para achar o tamanho
+    const dim = dimensoesJpeg(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+    if (dim && Math.abs(dim.w / dim.h - IMG_W / IMG_H) > 0.01) { w = IMG_W; h = Math.round(IMG_W * dim.h / dim.w); }
+  } catch { /* fica no tamanho padrão */ }
+  return montarPdf(imagem, w, h, {
     titulo: `Certificado de autenticidade ${d.id}`,
     assunto: `${d.marca ?? ""} ${d.modelo ?? ""}`.trim(),
   });
