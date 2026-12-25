@@ -2,7 +2,7 @@
 // O desenho é o do aplicativo atual (src/certificado/desenho.js), sem mudança.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePortal, useCarregar } from "../app/contexto";
-import { link, type Rota } from "../app/rota";
+import { irPara, link, type Rota } from "../app/rota";
 import {
   Botao, Campo, Carregando, Cartao, ErroTela, Etiqueta, Faixa, Janela, Selecao, Tabela, Vazio, useTorrada, type Coluna,
 } from "../ui/componentes";
@@ -10,12 +10,13 @@ import { Icone } from "../ui/Icone";
 import type { Certificado, PedidoCertificado, Solicitacao, Veredito } from "../dados/tipos";
 import {
   CATEGORIAS, CONSERVACAO, IRREGULARIDADES, METODOS, MODELOS, PONTOS, PRESETS, RESPONSAVEIS,
-  baixar, comprimirImagem, fmtData, hoje, type FotoCert,
+  baixar, comprimirImagem, fmtData, type FotoCert,
 } from "../certificado/desenho";
 import {
   imagemEmAlta, imagemGuardadaComoDataUrl, imagemParaGuardar, paraDesenho, pdfDaImagem,
 } from "../certificado/arquivos";
 import { CabecaPagina } from "./Abas";
+import { hojeSP, laudoCabe } from "../certificado/cabe";
 import { EnviarCliente } from "./EnviarCliente";
 import { TrazerDaGaleria } from "./Galeria";
 
@@ -40,7 +41,7 @@ function Arquivo({ rota, podeEmitir }: { rota: Rota; podeEmitir: boolean }) {
   const [busca, setBusca] = useState("");
   const [veredito, setVeredito] = useState<Veredito | "">("");
   useEffect(() => { const t = setTimeout(() => setBusca(termo), 250); return () => clearTimeout(t); }, [termo]);
-  const lista = useCarregar(() => api.certificados({ termo: busca, veredito }), [api, busca, veredito]);
+  const lista = useCarregar(() => api.certificados({ termo: busca, veredito }), [api, busca, veredito], busca || veredito ? undefined : "arquivo");
   const aberto = rota.params.get("id");
   const fechar = useCallback(() => { window.location.hash = link("autenticacoes").slice(1); }, []);
 
@@ -105,12 +106,13 @@ function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () =>
   const { api, perfil } = usePortal();
   const cert = useCarregar(() => api.certificado(id), [api, id]);
   const [imagem, setImagem] = useState<string | null | undefined>(undefined);
+  const [vez, setVez] = useState(0);
   useEffect(() => {
     let vivo = true;
     setImagem(undefined);
-    api.imagemCertificado(id).then((u) => { if (vivo) setImagem(u); }).catch(() => { if (vivo) setImagem(null); });
+    api.imagemCertificado(id).then((u) => { if (vivo) setImagem(u); }).catch(() => { if (vivo) setImagem("erro"); });
     return () => { vivo = false; };
-  }, [api, id]);
+  }, [api, id, vez]);
   const c = cert.dados;
   const ehEquipe = perfil.papel !== "loja";
 
@@ -119,7 +121,7 @@ function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () =>
   const [erroPdf, setErroPdf] = useState(false);
   useEffect(() => {
     setPdf(null); setErroPdf(false);
-    if (!imagem || !c) return;
+    if (!imagem || imagem === "erro" || !c) return;
     let vivo = true;
     imagemGuardadaComoDataUrl(imagem).then((d) => { if (vivo) setPdf(pdfDaImagem(d, { id: c.id, marca: c.marca, modelo: c.modelo })); })
       .catch(() => { if (vivo) setErroPdf(true); });
@@ -134,6 +136,7 @@ function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () =>
             <div className="detalhe-cert">
               <div className="previa-cert">
                 {imagem === undefined ? <Carregando texto="Abrindo a imagem…" />
+                  : imagem === "erro" ? <ErroTela texto="A imagem não abriu. Confira a internet." tentar={() => setVez((v) => v + 1)} />
                   : imagem ? <img src={imagem} alt={`Certificado ${c.id}: ${c.marca}, ${NOME_VEREDITO[c.veredito].toLowerCase()}`} />
                     : <Vazio icone="foto" titulo="Imagem não guardada" texto="Os dados do certificado estão guardados, mas a imagem não foi enviada ao portal." />}
               </div>
@@ -154,10 +157,10 @@ function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () =>
                 </dl>
                 <div className="linha">
                   <Botao icone="baixar" disabled={!pdf} onClick={() => pdf && baixar(pdf, `${c.id}.pdf`, "application/pdf")}>Baixar PDF</Botao>
-                  {imagem && <a className="botao" href={imagem} download={`${c.id}.jpg`}><Icone nome="foto" tamanho={18} />Baixar imagem</a>}
+                  {imagem && imagem !== "erro" && <a className="botao" href={imagem} download={`${c.id}.jpg`}><Icone nome="foto" tamanho={18} />Baixar imagem</a>}
                 </div>
                 {erroPdf && <Faixa tom="erro">Não foi possível montar o PDF. Feche e abra de novo.</Faixa>}
-                {ehEquipe && pdf && <EnviarCliente cert={c} pdf={pdf} aoMarcar={() => { cert.recarregar(); aoMudar(); }} />}
+                {ehEquipe && (pdf || imagem === null) && <EnviarCliente cert={c} pdf={pdf} aoMarcar={() => { cert.recarregar(); aoMudar(); }} />}
               </div>
             </div>
           )}
@@ -175,7 +178,7 @@ const RASCUNHO = "legitt-portal:rascunho-certificado";
 function formVazio(autenticador: string): Formulario {
   return {
     marca: "", modelo: "", categoria: "", materiais: "", condicao: "", titular: "", metodo: METODOS[0], pontos: [],
-    observacoes: "", autenticador, colaborador: "", veredito: "autentico", anterior: "", emissao: hoje(),
+    observacoes: "", autenticador, colaborador: "", veredito: "autentico", anterior: "", emissao: hojeSP(),
     validade: "", marcaDagua: true, loja_id: null, email_cliente: "", fotos: [],
   };
 }
@@ -183,7 +186,7 @@ function formVazio(autenticador: string): Formulario {
 function lerRascunho(autenticador: string): Formulario {
   try {
     const r = JSON.parse(sessionStorage.getItem(RASCUNHO) ?? "null");
-    if (r && typeof r === "object") return { ...formVazio(autenticador), ...r, fotos: [] };
+    if (r && typeof r === "object") return { ...formVazio(autenticador), ...r, emissao: hojeSP(), fotos: [] };
   } catch { /* rascunho estragado: começa do zero */ }
   return formVazio(autenticador);
 }
@@ -212,12 +215,17 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
   const [escolhido, setEscolhido] = useState(false);
   const [tocado, setTocado] = useState(false);
   const [previa, setPrevia] = useState<string | null>(null);
+  const [cabe, setCabe] = useState(true);
+  const [previaFalhou, setPreviaFalhou] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
   const [emitindo, setEmitindo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{ cert: Certificado; imagem: string } | null>(null);
   const [lendoFotos, setLendoFotos] = useState(false);
   const cache = useRef(new Map<string, unknown>());
+  // Mesmo pedido, mesmo certificado: repetir depois de uma queda de internet não emite outro.
+  const pedido = useRef(crypto.randomUUID());
+  const emitido = useRef<Certificado | null>(null);
   const lojas = useCarregar(() => api.clientes().then((l) => l.filter((c) => c.tipo === "loja")), [api]);
   const usados = useCarregar(() => (origem ? Promise.resolve([] as Certificado[]) : api.historico()), [api, origem]);
   const chave = useCarregar(() => (perfil.papel === "admin" ? api.chaveGuardada() : Promise.resolve(true)), [api, perfil.papel]);
@@ -236,8 +244,10 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
     if (resultado) return;
     let vivo = true;
     const t = setTimeout(async () => {
-      const d = await imagemEmAlta({ ...desenhoDoForm(f), id: "PRÉVIA", sig: null, cifra: null }, cache.current);
-      if (vivo) setPrevia(d);
+      try {
+        const d = await imagemEmAlta({ ...desenhoDoForm(f), id: "PRÉVIA", sig: null, cifra: null }, cache.current);
+        if (vivo) { setPrevia(d); setCabe(laudoCabe(desenhoDoForm(f))); setPreviaFalhou(false); }
+      } catch { if (vivo) setPreviaFalhou(true); }
     }, 300);
     return () => { vivo = false; clearTimeout(t); };
   }, [f, resultado]);
@@ -301,12 +311,13 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
   };
   const alternarPonto = (p: string) => setF((x) => ({ ...x, pontos: x.pontos.includes(p) ? x.pontos.filter((y) => y !== p) : [...x.pontos, p] }));
 
-  const adicionarFotos = async (arquivos: FileList | null) => {
-    if (!arquivos?.length) return;
+  const adicionarFotos = async (escolhidos: FileList | null) => {
+    const arquivos = [...(escolhidos ?? [])]; // cópia: o campo é limpo em seguida
+    if (!arquivos.length) return;
     setLendoFotos(true);
     try {
       const novas: FotoCert[] = [];
-      for (const a of [...arquivos].slice(0, MAX_FOTOS - f.fotos.length)) {
+      for (const a of arquivos.slice(0, MAX_FOTOS - f.fotos.length)) {
         if (!a.type.startsWith("image/")) continue;
         novas.push({ src: await comprimirImagem(a), legenda: "" });
       }
@@ -331,7 +342,8 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
     setErro(null);
     setEmitindo(true);
     try {
-      const pedido: PedidoCertificado = {
+      const dados: PedidoCertificado = {
+        pedido_id: pedido.current,
         marca: f.marca.trim(), modelo: f.modelo.trim(), categoria: f.categoria.trim(), materiais: f.materiais.trim(),
         condicao: f.condicao, titular: f.titular.trim(), metodo: f.metodo, pontos: f.pontos, observacoes: f.observacoes.trim(),
         autenticador: f.autenticador, colaborador: f.colaborador, veredito: f.veredito, anterior: f.anterior.trim(),
@@ -339,9 +351,10 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
         legendas: f.fotos.map((x) => x.legenda ?? ""), loja_id: f.loja_id, email_cliente: f.email_cliente.trim(),
         ...(origem ? { solicitacao_id: origem.sol.id } : {}),
       };
-      const cert = await api.emitir(pedido);
+      const cert = emitido.current ?? (emitido.current = await api.emitir(dados));
       localStorage.setItem(guardaNome, f.autenticador);
-      const imagem = await imagemEmAlta(paraDesenho(cert, f.fotos), cache.current);
+      const imagem = await imagemEmAlta(paraDesenho(cert, f.fotos), cache.current)
+        .catch(() => { throw new Error(`O certificado ${cert.id} foi emitido, mas a imagem não foi desenhada. Toque de novo: só a imagem será refeita.`); });
       setResultado({ cert, imagem });
       setConfirmar(false);
       if (!origem) sessionStorage.removeItem(RASCUNHO);
@@ -355,7 +368,7 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
 
   if (resultado) {
     return <Emitido cert={resultado.cert} imagem={resultado.imagem} solicitacao={origem?.sol}
-      outro={() => { setResultado(null); setF(formVazio(f.autenticador)); setPrevia(null); setEscolhido(false); setTocado(false); }} />;
+      outro={() => { pedido.current = crypto.randomUUID(); emitido.current = null; setResultado(null); setF(formVazio(f.autenticador)); setPrevia(null); setEscolhido(false); setTocado(false); }} />;
   }
 
   const lista = f.veredito === "inautentico" ? IRREGULARIDADES : PONTOS;
@@ -572,15 +585,17 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
 
           </>}
 
+          {!cabe && <Faixa tom="atencao">O texto do laudo não cabe inteiro no certificado e o fim será cortado. Encurte as observações ou desmarque alguns pontos.</Faixa>}
+          {lendoFotos && <p className="pequeno secundario" role="status">Preparando as fotos…</p>}
           {problemas.length > 0 && (origem || tocado) && <Faixa tom="atencao">{problemas.join(" ")}</Faixa>}
-          <Botao type="submit" variante="principal" largo icone="selo" disabled={(Boolean(origem) && problemas.length > 0) || chave.dados === false}>{origem ? "Emitir certificado" : "Gerar certificado"}</Botao>
+          <Botao type="submit" variante="principal" largo icone="selo" disabled={(Boolean(origem) && problemas.length > 0) || chave.dados === false || lendoFotos}>{origem ? "Emitir certificado" : "Gerar certificado"}</Botao>
         </form>
 
         <aside className="coluna previa-lateral" aria-label="Prévia do certificado">
           <h2 className="rotulo">Prévia</h2>
           <div className="previa-cert">
             {!escolhido ? <p className="secundario" style={{ padding: 24, textAlign: "center" }}>Escolha o parecer para ver a prévia.</p>
-              : previa ? <img src={previa} alt="Prévia do certificado como vai ficar" /> : <Carregando texto="Desenhando a prévia…" />}
+              : previa ? <img src={previa} alt="Prévia do certificado como vai ficar" /> : previaFalhou ? <p className="secundario" style={{ padding: 24, textAlign: "center" }}>A prévia não abriu neste aparelho. Mude algum campo para tentar de novo.</p> : <Carregando texto="Desenhando a prévia…" />}
           </div>
           <p className="pequeno secundario">Na prévia não aparecem o número, o código nem a Cifra: eles nascem na emissão.</p>
         </aside>
@@ -594,6 +609,7 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
           <Dado rotulo={origem ? "Titular" : "Cliente"}>{f.titular || "—"}</Dado>
           <Dado rotulo="E-mail">{f.email_cliente.trim() || "Não informado"}</Dado>
           <Dado rotulo="Autenticador">{f.autenticador}</Dado>
+          <Dado rotulo="Emissão">{fmtData(f.emissao)}</Dado>
           <Dado rotulo="Fotos">{f.fotos.length}</Dado>
         </dl>
         {previa && <img src={previa} alt="Prévia do certificado" className="previa-confirmar" />}
@@ -650,11 +666,17 @@ function Emitido({ cert, imagem, outro, solicitacao }: { cert: Certificado; imag
   const [enviado, setEnviado] = useState<string | null>(null);
   const pdf = useMemo(() => pdfDaImagem(imagem, { id: cert.id, marca: cert.marca, modelo: cert.modelo }), [imagem, cert]);
   const comecou = useRef(false);
-  const destino = (solicitacao?.email ?? cert.email_cliente ?? "").trim();
+  const destino = (cert.email_cliente ?? solicitacao?.email ?? "").trim();
 
   const guardarImagem = useCallback(async () => {
     setGuardada("enviando");
-    try { await api.enviarImagem(cert.id, await imagemParaGuardar(imagem)); setGuardada("ok"); } catch { setGuardada("erro"); }
+    // tenta algumas vezes sozinho; continua mesmo se a pessoa mudar de tela
+    for (const pausa of [1500, 4000, 10000, 0]) {
+      try { await api.enviarImagem(cert.id, await imagemParaGuardar(imagem)); setGuardada("ok"); return; }
+      catch (e) { if (/já foi guardada/.test((e as Error).message)) { setGuardada("ok"); return; } }
+      if (pausa) await new Promise((r) => setTimeout(r, pausa));
+    }
+    setGuardada("erro");
   }, [api, cert.id, imagem]);
 
   useEffect(() => {
@@ -662,12 +684,18 @@ function Emitido({ cert, imagem, outro, solicitacao }: { cert: Certificado; imag
     comecou.current = true;
     void guardarImagem();
   }, [guardarImagem]);
+  useEffect(() => {
+    if (guardada === "ok") return;
+    const segurar = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", segurar);
+    return () => window.removeEventListener("beforeunload", segurar);
+  }, [guardada]);
 
   return (
     <>
       <CabecaPagina titulo="Certificado emitido" texto={`${cert.id} · ${[cert.marca, cert.modelo].filter(Boolean).join(" ")}`}
         acoes={solicitacao
-          ? <><a className="botao" href={link("autenticacoes", { id: cert.id })}>Ver em Autenticações</a><a className="botao botao--principal" href={link("fila")}>Voltar para a fila</a></>
+          ? <><a className="botao" href={link("autenticacoes", { id: cert.id })}>Ver em Autenticações</a><a className="botao" href={link("fila")}>Voltar para a fila</a><ProximaDaFila /></>
           : <><a className="botao" href={link("autenticacoes")}>Ver em Autenticações</a><Botao variante="principal" icone="nova" onClick={outro}>Emitir outro</Botao></>} />
       <div className="grade-emissao">
         <div className="coluna">
@@ -691,7 +719,7 @@ function Emitido({ cert, imagem, outro, solicitacao }: { cert: Certificado; imag
           </ul>
           <Cartao>
             <EnviarCliente cert={{ ...cert, email_cliente: destino || null, ...(enviado ? { enviado_em: new Date().toISOString(), enviado_para: enviado } : {}) }}
-              pdf={pdf} cliente={solicitacao?.cliente_nome} aoMarcar={setEnviado} />
+              pdf={pdf} cliente={cert.titular || solicitacao?.cliente_nome} aoMarcar={setEnviado} />
           </Cartao>
         </div>
         <div className="previa-cert">
@@ -700,6 +728,24 @@ function Emitido({ cert, imagem, outro, solicitacao }: { cert: Certificado; imag
       </div>
     </>
   );
+}
+
+/** Assume o próximo item livre, na mesma ordem da fila. */
+export function ProximaDaFila({ variante = "principal" }: { variante?: "principal" | "secundario" }) {
+  const { api } = usePortal();
+  const avisar = useTorrada();
+  const [indo, setIndo] = useState(false);
+  const ir = async () => {
+    setIndo(true);
+    try {
+      const livres = (await api.solicitacoes({ abertas: true })).filter((s) => s.estado === "na_fila" && !s.autenticador_id)
+        .sort((a, b) => b.prioridade - a.prioridade || (a.vence_em ?? "9").localeCompare(b.vence_em ?? "9") || a.numero - b.numero);
+      if (!livres.length) { avisar("Nenhum item livre na fila."); return; }
+      await api.assumir(livres[0].id);
+      irPara("fila", { id: livres[0].id });
+    } catch (e) { avisar((e as Error).message, true); } finally { setIndo(false); }
+  };
+  return <Botao variante={variante} icone="seta" carregando={indo} onClick={() => void ir()}>Assumir a próxima</Botao>;
 }
 
 function Situacao({ estado, texto }: { estado: "ok" | "erro" | "andando"; texto: string }) {

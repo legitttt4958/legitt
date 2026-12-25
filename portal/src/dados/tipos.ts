@@ -180,6 +180,8 @@ export type PedidoCertificado = {
   loja_id: string | null; email_cliente: string;
   /** Emitir a partir de uma solicitação da fila (certificado e solicitação mudam juntos). */
   solicitacao_id?: string;
+  /** Identifica o pedido: repetir devolve o mesmo certificado. */
+  pedido_id?: string;
 };
 
 export type ResultadoImportacao = { novos: string[]; existentes: string[]; invalidos: { id: string; motivo: string }[] };

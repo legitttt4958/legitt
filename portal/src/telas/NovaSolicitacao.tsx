@@ -8,6 +8,7 @@ import { Icone } from "../ui/Icone";
 import { CATEGORIAS, MODELOS, PRESETS } from "../certificado/desenho";
 import type { Pagamento, Regras, Servico, Solicitacao } from "../dados/tipos";
 import { fotosObrigatorias, linkDirect, mensagemPedindoFotos, prepararFoto, type FotoPreparada } from "../operacao/fotos";
+import { linkGmail } from "../certificado/mensagem";
 import { CabecaPagina } from "./Abas";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -66,6 +67,15 @@ function Formulario({ regras, loja }: { regras: Regras; loja: boolean }) {
   useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
   useEffect(() => { if (servico === "perfume" && pagamento === "coins" && !loja) setPagamento("pix"); }, [servico, pagamento, loja]);
 
+  // mudou a categoria: foto com rótulo que não vale mais vira foto extra (nada some)
+  useEffect(() => {
+    const sobra = Object.keys(fotos).filter((r) => !obrigatorias.includes(r));
+    if (!sobra.length) return;
+    setFotos((x) => Object.fromEntries(Object.entries(x).filter(([r]) => obrigatorias.includes(r))));
+    setExtras((x) => [...x, ...sobra.map((r) => fotos[r])]);
+    avisar("As fotos que não são desta categoria foram para Outras fotos.");
+  }, [obrigatorias]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const escolherMarca = (m: string) => {
     setMarca(m);
     const p = PRESETS[m];
@@ -114,7 +124,7 @@ function Formulario({ regras, loja }: { regras: Regras; loja: boolean }) {
         try { await api.enviarFoto(s.id, f.blob, { rotulo, largura: f.largura, altura: f.altura, nitidez: f.nitidez, ok: f.ok || f.aceita }); }
         catch { falhas.push(rotulo || `Foto extra ${i + 1 - obrigatorias.length}`); }
       }
-      const atual = (await api.solicitacao(s.id)) ?? s;
+      const atual = (await api.solicitacao(s.id).catch(() => null)) ?? s;
       const faltando = await api.fotosFaltando(s.id).catch(() => faltam);
       setPronto({ s: atual, falhas, faltando });
       window.scrollTo({ top: 0 });
@@ -192,7 +202,7 @@ function Formulario({ regras, loja }: { regras: Regras; loja: boolean }) {
                 {ruins.length ? `${ruins.length} foto(s) não passaram na conferência. ` : ""}
                 Faltam {faltam.length}: {faltam.join(", ")}. A solicitação pode ser criada assim mesmo: ela entra na fila quando as fotos chegarem.
               </Faixa>
-              {!loja && <MensagemPronta texto={mensagem} instagram={null} />}
+              {!loja && <MensagemPronta texto={mensagem} instagram={null} email={EMAIL.test(email.trim()) ? email.trim() : null} />}
             </div>
           ) : <Faixa tom="ok">Fotos obrigatórias completas e conferidas.</Faixa>}
         </Secao>
@@ -264,7 +274,7 @@ function Slot({ rotulo, foto, lendo, podeAceitar, escolher, tirar, aceitar }: {
 }
 
 /** Mensagem pronta: o portal copia e abre o direct; a equipe cola e envia. */
-export function MensagemPronta({ texto, instagram, titulo = "Mensagem pronta para o direct" }: { texto: string; instagram: string | null; titulo?: string }) {
+export function MensagemPronta({ texto, instagram, email, titulo = "Mensagem pronta para o cliente" }: { texto: string; instagram: string | null; email?: string | null; titulo?: string }) {
   const avisar = useTorrada();
   return (
     <div className="mensagem-pronta">
@@ -272,10 +282,11 @@ export function MensagemPronta({ texto, instagram, titulo = "Mensagem pronta par
       <pre className="mensagem-pronta__texto">{texto}</pre>
       <div className="linha">
         <Botao tamanho="pequeno" icone="copiar" onClick={async () => { const ok = await copiar(texto); avisar(ok ? "Mensagem copiada." : "Não foi possível copiar. Selecione o texto e copie.", !ok); }}>Copiar</Botao>
-        <a className="botao botao--pequeno" href={linkDirect(instagram)} target="_blank" rel="noreferrer"
+        {email && <a className="botao botao--pequeno" href={linkGmail(email, "Faltam fotos para a sua autenticação Legitt", texto)} target="_blank" rel="noreferrer"><Icone nome="email" tamanho={16} />Abrir e-mail pronto</a>}
+        {(instagram || !email) && <a className="botao botao--pequeno" href={linkDirect(instagram)} target="_blank" rel="noreferrer"
           onClick={() => { void copiar(texto); avisar("Mensagem copiada. Cole no direct e envie."); }}>
           Copiar e abrir o direct{instagram ? ` de @${instagram.replace(/^@+/, "")}` : ""}
-        </a>
+        </a>}
       </div>
     </div>
   );
@@ -293,7 +304,7 @@ function Criada({ s, falhas, faltando, loja, nome }: { s: Solicitacao; falhas: s
             ? <Faixa tom="ok">Fotos completas e pagamento confirmado: entrou na fila. O prazo de 30 minutos começou.</Faixa>
             : <Faixa tom="atencao">Ainda não entrou na fila. Falta: {[faltando.length ? `fotos (${faltando.join(", ")})` : "", !s.pago_em ? "confirmar o pagamento" : ""].filter(Boolean).join(" e ")}.</Faixa>}
           {falhas.length > 0 && <Faixa tom="erro">Não foi possível enviar: {falhas.join(", ")}. Abra a solicitação e envie de novo.</Faixa>}
-          {!loja && faltando.length > 0 && <MensagemPronta texto={mensagemPedindoFotos(nome, faltando)} instagram={null} />}
+          {!loja && faltando.length > 0 && <MensagemPronta texto={mensagemPedindoFotos(nome, faltando)} instagram={null} email={s.email} />}
           <div className="linha">
             <a className="botao botao--principal" href={abrir}>Abrir solicitação</a>
             <a className="botao" href={nova}><Icone nome="nova" tamanho={18} />Outra solicitação</a>

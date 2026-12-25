@@ -10,9 +10,13 @@ export function usePortal(): Contexto {
   return c;
 }
 
-/** Carrega dados com estado de carregando, erro e tentar de novo. */
-export function useCarregar<T>(f: () => Promise<T>, deps: unknown[] = []) {
-  const [dados, setDados] = useState<T | null>(null);
+/** Últimos dados de cada tela, só na memória: trocar de aba mostra na hora e atualiza por trás. */
+const guarda = new Map<string, unknown>();
+export const limparGuarda = () => guarda.clear();
+
+/** Carrega dados com estado de carregando, erro e tentar de novo. Com "chave", reabre com o que já tinha. */
+export function useCarregar<T>(f: () => Promise<T>, deps: unknown[] = [], chave?: string) {
+  const [dados, setDados] = useState<T | null>(() => (chave ? (guarda.get(chave) as T | undefined) ?? null : null));
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const vez = useRef(0);
@@ -22,7 +26,7 @@ export function useCarregar<T>(f: () => Promise<T>, deps: unknown[] = []) {
     setErro(null);
     try {
       const d = await f();
-      if (minha === vez.current) setDados(d);
+      if (minha === vez.current) { setDados(d); if (chave) guarda.set(chave, d); }
     } catch (e) {
       if (minha === vez.current) setErro((e as Error).message || "Tente de novo em instantes.");
     } finally {
@@ -32,6 +36,17 @@ export function useCarregar<T>(f: () => Promise<T>, deps: unknown[] = []) {
   }, deps);
   useEffect(() => { void carregar(); }, [carregar]);
   return { dados, erro, carregando, recarregar: carregar };
+}
+
+/** Recarrega quando algo muda na operação (qualquer aparelho) e, por garantia, a cada 30 s. */
+export function useAoVivo(api: Backend, recarregar: () => void) {
+  const ref = useRef(recarregar);
+  ref.current = recarregar;
+  useEffect(() => {
+    const parar = api.aoMudarOperacao(() => ref.current());
+    const t = setInterval(() => ref.current(), 30_000);
+    return () => { parar(); clearInterval(t); };
+  }, [api]);
 }
 
 export function useOnline(): boolean {

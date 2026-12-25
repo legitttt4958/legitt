@@ -103,7 +103,7 @@ const SENHA = "senha-de-teste-123";
   conferir(await atend.locator(".slot--ok").count() === 2, "as nítidas passam na conferência");
   const msg = await atend.locator(".mensagem-pronta__texto").innerText();
   conferir(/Maria/.test(msg) && /Solado \(a enviada ficou pouco nítida\)/.test(msg) && /Palmilha/.test(msg) && !/Lateral de fora/.test(msg), "mensagem pronta pede exatamente o que falta");
-  conferir(await atend.locator('a[href^="https://ig.me/m/legitt.br"]').count() === 1, "botão abre o direct da Legitt");
+  conferir(await atend.locator('a[href^="https://mail.google.com/"][href*="maria%40exemplo.com"]').count() === 1, "botão abre o e-mail pronto para o cliente");
   const semTelefone = await atend.locator("body").innerText();
   conferir(!/whatsapp|telefone/i.test(semTelefone), "nenhuma menção a WhatsApp ou telefone");
   await atend.getByText("Pix já recebido e conferido").click();

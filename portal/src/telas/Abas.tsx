@@ -1,9 +1,14 @@
 // Abas do portal (fase 1: estrutura com dados reais do banco)
-import { type ReactNode } from "react";
-import { Carregando, ErroTela, Etiqueta, Resumo, Tabela, Vazio, type Tom } from "../ui/componentes";
-import { usePortal, useCarregar } from "../app/contexto";
+import { useState, type ReactNode } from "react";
+import { Botao, Carregando, ErroTela, Etiqueta, Faixa, Resumo, Tabela, Vazio, type Tom } from "../ui/componentes";
+import { useAoVivo, usePortal, useCarregar } from "../app/contexto";
 import { link, type Rota } from "../app/rota";
 import { ESTADOS, NOME_ESTADO, NOME_PAPEL, type Estado } from "../dados/tipos";
+import { emiteDireto, podeVer } from "../acesso/abas";
+import { hojeSP } from "../certificado/cabe";
+import { fmtData } from "../certificado/desenho";
+import { ProximaDaFila } from "./Autenticacoes";
+import { somaDe } from "./Gestao";
 import { NovaSolicitacao } from "./NovaSolicitacao";
 import { SolicitacaoDaLoja, SolicitacoesDaLoja } from "./Operacao";
 
@@ -43,23 +48,64 @@ export function Dashboard({ rota }: { rota: Rota }) {
 
 function Inicio() {
   const { api, perfil } = usePortal();
-  const { dados: r, erro, carregando, recarregar } = useCarregar(() => api.resumo(), [api]);
+  const { dados: r, erro, recarregar } = useCarregar(() => api.resumo(), [api], "resumo");
+  useAoVivo(api, recarregar);
   const primeiroNome = (perfil.nome || "").split(" ")[0];
   const loja = perfil.papel === "loja";
+  const para = (estado: string) => (loja ? undefined : link("fila", { estado }));
   return (
     <>
-      <CabecaPagina titulo={primeiroNome ? `Olá, ${primeiroNome}` : "Dashboard"} texto={loja ? "Resumo das solicitações da sua loja." : "Visão do dia."} />
-      {carregando && !r ? <Carregando linhas={2} /> : erro ? <ErroTela texto={erro} tentar={recarregar} /> : r && (
+      <CabecaPagina titulo={primeiroNome ? `Olá, ${primeiroNome}` : "Dashboard"} texto={loja ? "Resumo das solicitações da sua loja." : "Visão do dia."}
+        acoes={r && r.na_fila > 0 && emiteDireto(perfil.papel) ? <ProximaDaFila variante="secundario" /> : undefined} />
+      {r ? (
         <section aria-label="Resumo">
           <div className="resumos">
-            <Resumo rotulo="Recebidas" valor={r.recebida} href={loja ? undefined : link("fila", { estado: "recebida" })} rodape="Aguardando conferência" />
-            <Resumo rotulo="Na fila" valor={r.na_fila} href={loja ? undefined : link("fila", { estado: "na_fila" })} rodape="Prontas para análise" icone="relogio" />
-            <Resumo rotulo="Em análise" valor={r.em_analise} href={loja ? undefined : link("fila", { estado: "em_analise" })} rodape="Com autenticador" />
-            <Resumo rotulo="Prazo pausado" valor={r.aguardando_cliente} href={loja ? undefined : link("fila", { estado: "aguardando_cliente" })} rodape="Aguardando cliente" icone="pausa" />
+            <Resumo rotulo="Recebidas" valor={r.recebida} href={para("recebida")} rodape="Aguardando conferência" />
+            <Resumo rotulo="Na fila" valor={r.na_fila} href={para("na_fila")} rodape="Prontas para análise" icone="relogio" />
+            <Resumo rotulo="Em análise" valor={r.em_analise} href={para("em_analise")} rodape="Com autenticador" />
+            <Resumo rotulo="Prazo pausado" valor={r.aguardando_cliente} href={para("aguardando_cliente")} rodape="Aguardando cliente" icone="pausa" />
           </div>
         </section>
-      )}
-      {loja && <SolicitacoesDaLoja />}
+      ) : erro ? <ErroTela texto={erro} tentar={recarregar} /> : <Carregando linhas={2} />}
+      {loja ? <SolicitacoesDaLoja /> : <MesEEnvios />}
+    </>
+  );
+}
+
+/** O mês até agora e os certificados que ainda não foram enviados ao cliente. */
+function MesEEnvios() {
+  const { api, perfil } = usePortal();
+  const admin = perfil.papel === "admin";
+  const { dados, erro, recarregar } = useCarregar(() => Promise.all([api.historico(), api.regras()]), [api], "financeiro");
+  const [todos, setTodos] = useState(false);
+  if (!dados) return erro ? <ErroTela texto={erro} tentar={recarregar} /> : <Carregando linhas={2} />;
+  const [certs, regras] = dados;
+  const hoje = hojeSP();
+  const mes = certs.filter((c) => c.emissao.startsWith(hoje.slice(0, 7)));
+  const desde = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const enviar = certs.filter((c) => c.origem === "portal" && !c.enviado_em && c.criado_em >= desde && (c.email_cliente || !c.loja_id));
+  return (
+    <>
+      <section className="coluna" aria-labelledby="t-mes">
+        <h2 id="t-mes" className="rotulo">Este mês</h2>
+        <div className="resumos">
+          <Resumo rotulo="Emitidos hoje" valor={mes.filter((c) => c.emissao === hoje).length} href={link("autenticacoes")} rodape="Certificados" />
+          <Resumo rotulo="Emitidos no mês" valor={mes.length} href={podeVer(perfil.papel!, "desempenho") ? link("desempenho") : undefined} rodape={`${mes.filter((c) => c.veredito === "autentico").length} autênticos`} />
+          {admin && <Resumo rotulo="Entradas do mês" valor={somaDe(mes, regras)} href={link("financeiro")} rodape={mes.some((c) => c.valor == null) ? "Com valores estimados" : "Valores conferidos"} />}
+        </div>
+      </section>
+      <section className="coluna" aria-labelledby="t-enviar">
+        <h2 id="t-enviar" className="rotulo">Falta enviar ao cliente ({enviar.length})</h2>
+        {enviar.length === 0 ? <Faixa tom="ok">Todos os certificados dos últimos 30 dias foram enviados.</Faixa> : (
+          <Tabela rotulo="Falta enviar ao cliente" linhas={todos ? enviar : enviar.slice(0, 5)} chave={(c) => c.id} colunas={[
+            { titulo: "Certificado", principal: true, celula: (c) => <span className="coluna" style={{ gap: 2 }}><span>{c.titular || "Sem nome"}</span><span className="pequeno secundario">{[c.marca, c.modelo].filter(Boolean).join(" ")}</span></span> },
+            { titulo: "Número", celula: (c) => <span className="mono">{c.id}</span> },
+            { titulo: "Emissão", celula: (c) => fmtData(c.emissao) },
+            { titulo: "Enviar", acoes: true, celula: (c) => <a className="botao botao--pequeno" href={link("autenticacoes", { id: c.id })} aria-label={`Enviar ${c.id}`}>Enviar</a> },
+          ]} />
+        )}
+        {!todos && enviar.length > 5 && <Botao onClick={() => setTodos(true)}>Mostrar todos ({enviar.length})</Botao>}
+      </section>
     </>
   );
 }
@@ -67,7 +113,8 @@ function Inicio() {
 // ------------------------------------------------------------------ Painel Operacional
 export function PainelOperacional() {
   const { api } = usePortal();
-  const resumo = useCarregar(() => api.resumo(), [api]);
+  const resumo = useCarregar(() => api.resumo(), [api], "resumo");
+  useAoVivo(api, resumo.recarregar);
   const equipe = useCarregar(() => api.equipe(), [api]);
   const ativos = (equipe.dados ?? []).filter((p) => p.ativo && p.papel && p.papel !== "loja");
   return (
@@ -75,7 +122,7 @@ export function PainelOperacional() {
       <CabecaPagina titulo="Painel Operacional" texto="A operação ao vivo, etapa por etapa." />
       <section className="coluna" aria-labelledby="t-etapas">
         <h2 id="t-etapas" className="rotulo">Quadro por etapa</h2>
-        {resumo.erro ? <ErroTela texto={resumo.erro} tentar={resumo.recarregar} /> : !resumo.dados ? <Carregando linhas={1} /> : (
+        {!resumo.dados ? (resumo.erro ? <ErroTela texto={resumo.erro} tentar={resumo.recarregar} /> : <Carregando linhas={1} />) : (
           <div className="quadro">
             {ESTADOS.map((e) => <Resumo key={e.id} rotulo={e.nome} valor={resumo.dados![e.id]} href={["recebida", "na_fila", "em_analise", "aguardando_cliente"].includes(e.id) ? link("fila", { estado: e.id }) : undefined} />)}
           </div>
@@ -99,8 +146,8 @@ export function PainelOperacional() {
 export function SiteVerificacao() {
   return (
     <>
-      <CabecaPagina titulo="Site de Verificação" texto="Consultas feitas na página pública de verificação." />
-      <Vazio icone="escudo" titulo="Nenhuma consulta registrada" />
+      <CabecaPagina titulo="Site de Verificação" texto="A página pública onde qualquer pessoa confere um certificado." />
+      <Vazio icone="escudo" titulo="Ainda não está no ar" texto="Quando a página pública for publicada, as consultas aparecem aqui." />
     </>
   );
 }

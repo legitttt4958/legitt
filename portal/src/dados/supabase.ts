@@ -27,7 +27,7 @@ function lerRetorno(): Retorno {
 const retorno = lerRetorno();
 const CHAVE_SENHA_PENDENTE = "legitt-portal:senha-pendente";
 if (retorno && "tipo" in retorno && retorno.tipo !== "outro") {
-  sessionStorage.setItem(CHAVE_SENHA_PENDENTE, retorno.tipo === "invite" ? "convite" : "recuperacao");
+  localStorage.setItem(CHAVE_SENHA_PENDENTE, retorno.tipo === "invite" ? "convite" : "recuperacao");
 }
 
 function traduzir(e: unknown): Error {
@@ -86,7 +86,7 @@ export function criarBackendSupabase(): Backend {
   }
 
   sb.auth.onAuthStateChange((evento) => {
-    if (evento === "PASSWORD_RECOVERY") sessionStorage.setItem(CHAVE_SENHA_PENDENTE, "recuperacao");
+    if (evento === "PASSWORD_RECOVERY") localStorage.setItem(CHAVE_SENHA_PENDENTE, "recuperacao");
   });
 
   async function chamarFuncao<T>(corpo: Record<string, unknown>, funcao = "equipe"): Promise<T> {
@@ -104,22 +104,34 @@ export function criarBackendSupabase(): Backend {
   const CAMPOS_SOL = "*,cliente:clientes!solicitacoes_cliente_id_fkey(nome),loja:clientes!solicitacoes_loja_id_fkey(nome)";
   const normalizar = (x: Solicitacao): Solicitacao => ({ ...x, valor: Number(x.valor), conferencia: x.conferencia ?? {} });
 
+  // Links das fotos valem 1 h; reaproveitar evita baixar as mesmas fotos a cada atualização
+  const links = new Map<string, { url: string; ate: number }>();
+  async function linksDasFotos(caminhos: string[]) {
+    const novos = [...new Set(caminhos)].filter((c) => (links.get(c)?.ate ?? 0) < Date.now());
+    for (let i = 0; i < novos.length; i += 200) {
+      const { data } = await sb.storage.from("fotos").createSignedUrls(novos.slice(i, i + 200), 3600);
+      for (const l of data ?? []) if (l.path && l.signedUrl) links.set(l.path, { url: l.signedUrl, ate: Date.now() + 50 * 60_000 });
+    }
+    return (c: string) => links.get(c)?.url;
+  }
+
   /** Primeira foto de cada solicitação, com link temporário, para os cartões da fila. */
   async function comCapa(lista: Solicitacao[]) {
     if (!lista.length) return;
-    const { data } = await sb.from("solicitacao_fotos").select("solicitacao_id,caminho,rotulo,ok,criado_em")
-      .in("solicitacao_id", lista.map((s) => s.id)).order("criado_em").limit(3000);
+    const partes: string[][] = [];
+    for (let i = 0; i < lista.length; i += 100) partes.push(lista.slice(i, i + 100).map((s) => s.id));
+    const data = (await Promise.all(partes.map((ids) => todas<{ solicitacao_id: string; caminho: string; rotulo: string; ok: boolean }>((a, b) =>
+      sb.from("solicitacao_fotos").select("solicitacao_id,caminho,rotulo,ok,criado_em").in("solicitacao_id", ids).order("criado_em").order("id").range(a, b))))).flat();
     const primeira = new Map<string, string>();
     const aprovadas = new Map<string, string[]>();
-    for (const f of data ?? []) {
+    for (const f of data) {
       if (!primeira.has(f.solicitacao_id)) primeira.set(f.solicitacao_id, f.caminho);
       if (f.ok && f.rotulo) aprovadas.set(f.solicitacao_id, [...(aprovadas.get(f.solicitacao_id) ?? []), f.rotulo]);
     }
     for (const s of lista) s.fotos_ok = aprovadas.get(s.id) ?? [];
     if (!primeira.size) return;
-    const { data: links } = await sb.storage.from("fotos").createSignedUrls([...primeira.values()], 3600);
-    const url = new Map((links ?? []).map((l) => [l.path, l.signedUrl]));
-    for (const s of lista) { const c = primeira.get(s.id); s.capa = c ? url.get(c) ?? null : null; }
+    const url = await linksDasFotos([...primeira.values()]);
+    for (const s of lista) { const c = primeira.get(s.id); s.capa = c ? url(c) ?? null : null; }
   }
 
   const api: Backend = {
@@ -132,7 +144,7 @@ export function criarBackendSupabase(): Backend {
       }
       const s = await sessao();
       if (!s) return { tipo: "entrar" };
-      const pendente = sessionStorage.getItem(CHAVE_SENHA_PENDENTE);
+      const pendente = localStorage.getItem(CHAVE_SENHA_PENDENTE);
       if (pendente === "convite" || pendente === "recuperacao") return { tipo: "definir_senha", motivo: pendente };
 
       const { data: perfil, error } = await sb.from("perfis").select("*").eq("id", s.user.id).maybeSingle();
@@ -153,17 +165,18 @@ export function criarBackendSupabase(): Backend {
     async entrar(email, senha) {
       const { error } = await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password: senha });
       if (error) throw traduzir(error);
+      localStorage.removeItem(CHAVE_SENHA_PENDENTE);
     },
 
     async sair() {
-      sessionStorage.removeItem(CHAVE_SENHA_PENDENTE);
-      await sb.auth.signOut();
+      localStorage.removeItem(CHAVE_SENHA_PENDENTE);
+      await sb.auth.signOut({ scope: "local" }); // só neste aparelho; funciona sem internet
     },
 
     async definirSenha(senha) {
       const { error } = await sb.auth.updateUser({ password: senha });
       if (error) throw traduzir(error);
-      sessionStorage.removeItem(CHAVE_SENHA_PENDENTE);
+      localStorage.removeItem(CHAVE_SENHA_PENDENTE);
     },
 
     async resumo(): Promise<Resumo> {
@@ -174,10 +187,15 @@ export function criarBackendSupabase(): Backend {
     },
 
     async solicitacoes(filtro) {
-      let q = sb.from("solicitacoes").select(CAMPOS_SOL).order("criado_em", { ascending: false }).limit(300);
-      if (filtro?.estado) q = q.eq("estado", filtro.estado);
-      if (filtro?.abertas) q = q.in("estado", ["recebida", "na_fila", "em_analise", "aguardando_cliente", "emitida"]);
-      const lista = ((await chamar<Solicitacao[]>(q as never)) ?? []).map(normalizar);
+      const consulta = () => {
+        let q = sb.from("solicitacoes").select(CAMPOS_SOL).order("criado_em", { ascending: false }).order("id");
+        if (filtro?.estado) q = q.eq("estado", filtro.estado);
+        if (filtro?.abertas) q = q.in("estado", ["recebida", "na_fila", "em_analise", "aguardando_cliente", "emitida"]);
+        return q;
+      };
+      // abertas: todas (as mais antigas são as mais urgentes); histórico: as 300 mais recentes
+      const lista = (filtro?.abertas ? await todas<Solicitacao>((a, b) => consulta().range(a, b) as never)
+        : (await chamar<Solicitacao[]>(consulta().limit(300) as never)) ?? []).map(normalizar);
       await comCapa(lista);
       return lista;
     },
@@ -200,9 +218,8 @@ export function criarBackendSupabase(): Backend {
     async fotosSolicitacao(id) {
       const fotos = (await chamar<Omit<FotoSolicitacao, "url">[]>(sb.from("solicitacao_fotos").select("*").eq("solicitacao_id", id).order("criado_em"))) ?? [];
       if (!fotos.length) return [];
-      const { data } = await sb.storage.from("fotos").createSignedUrls(fotos.map((f) => f.caminho), 3600);
-      const url = new Map((data ?? []).map((d) => [d.path, d.signedUrl]));
-      return fotos.map((f) => ({ ...f, url: url.get(f.caminho) ?? "" }));
+      const url = await linksDasFotos(fotos.map((f) => f.caminho));
+      return fotos.map((f) => ({ ...f, url: url(f.caminho) ?? "" }));
     },
     async eventosSolicitacao(id) {
       return (await chamar<EventoSolicitacao[]>(sb.from("solicitacao_eventos").select("id,quando,quem_nome,tipo,texto").eq("solicitacao_id", id).order("quando"))) ?? [];
@@ -263,7 +280,10 @@ export function criarBackendSupabase(): Backend {
     },
     async juntarClientes(de, para) { await chamar(sb.rpc("juntar_clientes", { p_de: de, p_para: para })); },
     async historico() {
-      return todas<Certificado>((a, b) => sb.from("certificados").select("*").order("emissao", { ascending: false }).order("id").range(a, b));
+      const ler = (campos: string) => todas<Certificado>((a, b) => sb.from("certificados").select(campos).order("emissao", { ascending: false }).order("id").range(a, b));
+      // sem o conteúdo do desenho, que é pesado; banco ainda sem a atualização: lê tudo
+      return ler("id,veredito,marca,modelo,categoria,titular,autenticador,emissao,origem,loja_id,cliente_id,valor,email_cliente,enviado_em,enviado_para,emitido_por,criado_em")
+        .catch((e) => { if (e instanceof ErroPortal && /internet|sessão/.test(e.message)) throw e; return ler("*"); });
     },
     async definirValor(cert, valor) { await chamar(sb.rpc("definir_valor", { p_cert: cert, p_valor: valor })); },
 
@@ -285,7 +305,7 @@ export function criarBackendSupabase(): Backend {
     },
 
     async buscar(termo) {
-      const t = limparTermo(termo);
+      const t = limparTermo(termo).replace(/^[@#]+/, "");
       if (t.length < 2) return [];
       const numero = /^\d+$/.test(t) ? Number(t) : null;
       const [cli, sol, pes, cer] = await Promise.all([
@@ -296,6 +316,8 @@ export function criarBackendSupabase(): Backend {
         sb.from("perfis").select("id,nome,email,papel").or(`nome.ilike.*${t}*,email.ilike.*${t}*`).limit(5),
         sb.from("certificados").select("id,marca,modelo,titular,veredito").or(`id.ilike.*${t}*,marca.ilike.*${t}*,titular.ilike.*${t}*,codigo.ilike.*${t}*`).order("criado_em", { ascending: false }).limit(8),
       ]);
+      const falha = [cli, sol, pes, cer].find((x) => x.error);
+      if (falha) throw traduzir(falha.error);
       const r: ResultadoBusca[] = [];
       for (const c of cli.data ?? []) {
         r.push({ tipo: c.tipo === "loja" ? "loja" : "cliente", id: c.id, titulo: c.nome, detalhe: c.tipo === "loja" ? "Loja parceira" : (c.instagram ? `@${String(c.instagram).replace(/^@/, "")}` : "Cliente"), link: `#/crm?id=${c.id}` });
@@ -337,7 +359,12 @@ export function criarBackendSupabase(): Backend {
     },
     async imagemCertificado(id) {
       const { data, error } = await sb.storage.from("certificados").download(`${id}.jpg`);
-      if (error || !data) return null;
+      if (error || !data) {
+        // não existe: null; falha de internet: erro, para poder tentar de novo
+        const st = Number((error as { status?: number; statusCode?: string } | null)?.status ?? (error as { statusCode?: string } | null)?.statusCode);
+        if (st === 400 || st === 404) return null;
+        throw traduzir(error);
+      }
       return URL.createObjectURL(data);
     },
     async emitir(p) {

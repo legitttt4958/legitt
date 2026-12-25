@@ -2,7 +2,7 @@
 // importação dos certificados do aplicativo atual (pelo backup dele).
 import { useEffect, useState, type ReactNode } from "react";
 import { usePortal, useCarregar } from "../app/contexto";
-import { Botao, Campo, Cartao, Faixa, Etiqueta, useTorrada } from "../ui/componentes";
+import { Botao, Campo, Carregando, Cartao, ErroTela, Faixa, Etiqueta, useTorrada } from "../ui/componentes";
 import { Icone } from "../ui/Icone";
 import type { ResultadoImportacao } from "../dados/tipos";
 import { bytesParaHex, codigoDaAssinatura, hexParaBytes, msgCodigo, type CertDesenho } from "../certificado/desenho";
@@ -56,11 +56,11 @@ export function ChaveAssinatura() {
       <Cartao>
         <div className="linha" style={{ justifyContent: "space-between" }}>
           <span>Situação</span>
-          {estado.dados === null ? <span className="secundario">Conferindo…</span>
+          {estado.dados === null ? (estado.erro ? <Botao tamanho="pequeno" onClick={() => void estado.recarregar()}>Não deu para conferir. Tentar de novo</Botao> : <span className="secundario">Conferindo…</span>)
             : guardada ? <Etiqueta tom="ok">Guardada</Etiqueta> : <Etiqueta tom="atencao">Ainda não guardada</Etiqueta>}
         </div>
       </Cartao>
-      {!guardada && <Faixa>O jeito mais simples é usar <strong>Trazer do aplicativo</strong>: o backup do aplicativo atual já traz a chave e os certificados.</Faixa>}
+      {estado.dados === false && <Faixa>O jeito mais simples é usar <strong>Trazer do aplicativo</strong>: o backup do aplicativo atual já traz a chave e os certificados.</Faixa>}
       <Cartao>
         <form className="formulario" noValidate onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
           <h3 className="secao-titulo">{guardada ? "Trocar a chave" : "Guardar a chave à mão"}</h3>
@@ -339,7 +339,7 @@ function MensagemEntrega() {
   useEffect(() => {
     if (regras.dados) { setAssunto(regras.dados.email_assunto); setMensagem(regras.dados.email_mensagem); }
   }, [regras.dados]);
-  if (!regras.dados) return null;
+  if (!regras.dados) return regras.erro ? <ErroTela texto={regras.erro} tentar={regras.recarregar} /> : <Carregando linhas={2} />;
   const mudou = assunto !== regras.dados.email_assunto || mensagem !== regras.dados.email_mensagem;
   const exemplo = (t: string) => t.replaceAll("{nome do cliente}", "Maria").replaceAll("{número}", "LGT-2026-ABC123");
   const salvar = async () => {

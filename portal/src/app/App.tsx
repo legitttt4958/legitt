@@ -1,11 +1,11 @@
 // Portal Legitt: decide o que mostrar conforme a etapa do login
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CONFIGURADO } from "../config";
 import type { Backend } from "../dados/backend";
 import type { Etapa } from "../dados/tipos";
 import { abasDe, podeVer, type IdAba } from "../acesso/abas";
 import { Carregando, ErroTela, ProvedorTorradas } from "../ui/componentes";
-import { CtxPortal } from "./contexto";
+import { CtxPortal, limparGuarda } from "./contexto";
 import { Casca } from "./Casca";
 import { useRota, type Rota } from "./rota";
 import {
@@ -23,7 +23,7 @@ function Aba({ id, rota }: { id: IdAba; rota: Rota }) {
     case "fila": return <Fila rota={rota} />;
     case "painel": return <PainelOperacional />;
     case "autenticacoes": return <Autenticacoes rota={rota} />;
-    case "crm": return <Crm key={rota.params.get("id")} rota={rota} />;
+    case "crm": return <Crm rota={rota} />;
     case "site": return <SiteVerificacao />;
     case "desempenho": return <Desempenho />;
     case "financeiro": return <Financeiro />;
@@ -39,7 +39,9 @@ function Portal({ api }: { api: Backend }) {
   const atualizar = useCallback(async () => {
     try {
       setErro(null);
-      setEtapa(await api.etapa());
+      const nova = await api.etapa();
+      // mesma pessoa, mesma função: não redesenha o que está aberto
+      setEtapa((antes) => (JSON.stringify(antes) === JSON.stringify(nova) ? antes : nova));
     } catch (e) {
       setErro((e as Error).message);
     }
@@ -49,11 +51,16 @@ function Portal({ api }: { api: Backend }) {
 
   const sair = useCallback(() => { void api.sair(); }, [api]);
 
+  // outra pessoa entrou (ou saiu): nada do que estava na memória continua
+  const quem = etapa?.tipo === "portal" ? `${etapa.perfil.id}:${etapa.perfil.papel}` : "";
+  const antes = useRef(quem);
+  if (antes.current !== quem) { antes.current = quem; limparGuarda(); }
+
   const contexto = useMemo(() => etapa?.tipo === "portal"
     ? { api, perfil: etapa.perfil, recarregarSessao: () => void atualizar() }
     : null, [api, etapa, atualizar]);
 
-  if (erro) return <main className="entrada-pagina"><ErroTela texto={erro} tentar={() => void atualizar()} /></main>;
+  if (erro && etapa?.tipo !== "portal") return <main className="entrada-pagina"><ErroTela texto={erro} tentar={() => void atualizar()} /></main>;
   if (!etapa) return <main className="entrada-pagina"><Carregando texto="Abrindo o portal…" /></main>;
 
   switch (etapa.tipo) {

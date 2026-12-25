@@ -93,7 +93,7 @@ export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: (
     async marcarEnviado(id: string, para: string) {
       await espera();
       const c = lista.find((x) => x.id === id);
-      if (c) Object.assign(c, { enviado_em: new Date().toISOString(), enviado_para: para, email_cliente: c.email_cliente ?? para });
+      if (c) Object.assign(c, { enviado_em: new Date().toISOString(), enviado_para: para, email_cliente: para });
       ganchos.entregue?.(id, para);
     },
     async chaveGuardada() { return ehAdmin() && chave; },

@@ -1,8 +1,8 @@
 // Administração: equipe, certificados (chave, e-mail de entrega, importação) e histórico de ações
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Botao, Campo, Carregando, ErroTela, Etiqueta, Faixa, Janela, Selecao, Tabela, Vazio, useTorrada } from "../ui/componentes";
 import { usePortal, useCarregar } from "../app/contexto";
-import type { Rota } from "../app/rota";
+import { irPara, type Rota } from "../app/rota";
 import { NOME_PAPEL, type Cliente, type Papel, type Perfil, type Registro } from "../dados/tipos";
 import { CabecaPagina } from "./Abas";
 import { ChaveAssinatura, Integracoes, TrazerDoApp } from "./AdminCertificados";
@@ -12,7 +12,7 @@ const DESCRICAO_PAPEL: Record<Papel, string> = {
   admin: "Tudo, inclusive financeiro e equipe.",
   autenticador: "Fila, análise, emissão, autenticações e o próprio desempenho.",
   atendimento: "Solicitações, CRM, reenvio de certificado e confirmação de pagamento.",
-  loja: "Envia peças e vê só as próprias solicitações, certificados e saldo.",
+  loja: "Envia peças e vê só as próprias solicitações e certificados.",
 };
 
 async function copiar(texto: string): Promise<boolean> {
@@ -152,9 +152,13 @@ function Equipe({ destaque }: { destaque: string | null }) {
   const lojas = useMemo(() => (clientes.dados ?? []).filter((c) => c.tipo === "loja"), [clientes.dados]);
   const [convite, setConvite] = useState(false);
   const [editando, setEditando] = useState<Perfil | null>(null);
+  const visto = useRef<string | null>(null);
   const nomeLoja = (id: string | null) => lojas.find((l) => l.id === id)?.nome ?? "";
   useEffect(() => {
-    if (destaque && equipe.dados) setEditando(equipe.dados.find((p) => p.id === destaque) ?? null);
+    if (!destaque) { visto.current = null; return; }
+    if (!equipe.dados || visto.current === destaque) return;
+    visto.current = destaque; // abre uma vez só, mesmo quando a lista recarrega
+    setEditando(equipe.dados.find((p) => p.id === destaque) ?? null);
   }, [destaque, equipe.dados]);
   return (
     <section className="coluna" aria-labelledby="t-equipe">
@@ -178,7 +182,7 @@ function Equipe({ destaque }: { destaque: string | null }) {
             { titulo: "Ações", acoes: true, celula: (p) => <Botao tamanho="pequeno" onClick={() => setEditando(p)} aria-label={`Editar ${p.nome || p.email}`}>Editar</Botao> },
           ]} />}
       <JanelaConvite aberta={convite} fechar={() => setConvite(false)} lojas={lojas} aoConvidar={() => void equipe.recarregar()} />
-      <JanelaPessoa pessoa={editando} fechar={() => { setEditando(null); if (destaque) history.replaceState(null, "", "#/administracao"); }} lojas={lojas} aoMudar={() => void equipe.recarregar()} />
+      <JanelaPessoa pessoa={editando} fechar={() => { setEditando(null); if (destaque) irPara("administracao"); }} lojas={lojas} aoMudar={() => void equipe.recarregar()} />
     </section>
   );
 }
@@ -199,7 +203,7 @@ function descrever(r: Registro): string {
     }
     case "certificado.emitir": return "Emitiu um certificado";
     case "certificado.importar": return `Trouxe ${r.alvo ?? "certificados"} do aplicativo`;
-    case "certificado.enviar": return `Enviou o certificado por e-mail`;
+    case "certificado.enviar": return "Marcou o certificado como enviado";
     case "certificado.arquivar": return "Guardou o certificado no Google Drive";
     case "chave.guardar": return "Guardou a chave de assinatura";
     case "chave.trocar": return "Trocou a chave de assinatura";
@@ -248,12 +252,12 @@ type Secao = (typeof SECOES)[number]["id"];
 
 export function Administracao({ rota }: { rota: Rota }) {
   const pedida = rota.params.get("secao");
-  const [sub, setSub] = useState<Secao>(SECOES.some((x) => x.id === pedida) ? (pedida as Secao) : "equipe");
+  const sub: Secao = SECOES.some((x) => x.id === pedida) ? (pedida as Secao) : "equipe";
   return (
     <>
-      <CabecaPagina titulo="Administração" texto="Equipe, certificados, integrações e histórico." />
+      <CabecaPagina titulo="Administração" texto="Equipe, certificados, e-mail de entrega e histórico." />
       <div className="sub-abas" role="tablist" aria-label="Seções da administração">
-        {SECOES.map((x) => <button key={x.id} role="tab" className="sub-aba" aria-selected={sub === x.id} onClick={() => setSub(x.id)}>{x.nome}</button>)}
+        {SECOES.map((x) => <button key={x.id} role="tab" className="sub-aba" aria-selected={sub === x.id} onClick={() => irPara("administracao", x.id === "equipe" ? {} : { secao: x.id })}>{x.nome}</button>)}
       </div>
       {sub === "equipe" ? <Equipe destaque={rota.params.get("id")} />
         : sub === "chave" ? <ChaveAssinatura />

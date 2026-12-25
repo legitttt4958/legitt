@@ -195,11 +195,15 @@ export function Faixa({ tom = "padrao", children }: { tom?: "ok" | "atencao" | "
 }
 
 // ---------------------------------------------------------------- Janela
-export function Janela({ titulo, aberta, fechar, children, pe, className }: {
-  titulo: string; aberta: boolean; fechar: () => void; children: ReactNode; pe?: ReactNode; className?: string;
+export function Janela({ titulo, aberta, fechar: aoFechar, sujo, children, pe, className }: {
+  titulo: string; aberta: boolean; fechar: () => void; /** Tem mudança não salva: não fecha sem perguntar. */ sujo?: boolean; children: ReactNode; pe?: ReactNode; className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const idTitulo = useId();
+  const fechar = () => { if (!sujo || window.confirm("Descartar as alterações?")) aoFechar(); };
+  // a tela pode se redesenhar a cada segundo: o foco só muda ao abrir e ao fechar
+  const fecharAtual = useRef(fechar);
+  fecharAtual.current = fechar;
   useEffect(() => {
     if (!aberta) return;
     const anterior = document.activeElement as HTMLElement | null;
@@ -207,7 +211,7 @@ export function Janela({ titulo, aberta, fechar, children, pe, className }: {
     const focaveis = () => [...el.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter((x) => !x.hasAttribute("disabled"));
     (el.querySelector<HTMLElement>("[data-foco-inicial]") ?? focaveis()[1] ?? focaveis()[0])?.focus();
     const tecla = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); fechar(); }
+      if (e.key === "Escape") { e.preventDefault(); fecharAtual.current(); }
       if (e.key === "Tab") {
         const f = focaveis();
         if (!f.length) return;
@@ -219,10 +223,10 @@ export function Janela({ titulo, aberta, fechar, children, pe, className }: {
     const corpo = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.removeEventListener("keydown", tecla); document.body.style.overflow = corpo; anterior?.focus?.(); };
-  }, [aberta, fechar]);
+  }, [aberta]);
   if (!aberta) return null;
   return createPortal(
-    <div className="veu" onMouseDown={(e) => { if (e.target === e.currentTarget) fechar(); }}>
+    <div className="veu" onMouseDown={(e) => { if (e.target === e.currentTarget && !sujo) fechar(); }}>
       <div ref={ref} className={juntar("janela", className)} role="dialog" aria-modal="true" aria-labelledby={idTitulo}>
         <div className="janela__cabeca">
           <h2 id={idTitulo} className="janela__titulo">{titulo}</h2>

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Logo } from "../marca/Logo";
 import { Icone } from "../ui/Icone";
 import { Botao, Etiqueta, Janela, iniciais, useTorrada } from "../ui/componentes";
-import { ABAS, NA_BARRA, RECURSOS, abasDe, linkNova, nomeNova, type IdAba } from "../acesso/abas";
+import { ABAS, NA_BARRA, RECURSOS, abasDe, linkNova, nomeNova, podeVer, type IdAba } from "../acesso/abas";
 import { NOME_PAPEL, type Aviso, type Papel, type ResultadoBusca } from "../dados/tipos";
 import { usePortal, useOnline } from "./contexto";
 import { link } from "./rota";
@@ -52,9 +52,38 @@ function FaixaOffline() {
   );
 }
 
+/** Saiu versão nova enquanto o portal estava aberto: oferece atualizar. */
+function FaixaVersao() {
+  const [nova, setNova] = useState(false);
+  useEffect(() => {
+    const atual = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/"]')?.getAttribute("src");
+    if (!atual) return;
+    const ver = () => {
+      if (document.visibilityState !== "visible") return;
+      fetch(import.meta.env.BASE_URL, { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).then((h) => { if (h.includes("/assets/") && !h.includes(atual)) setNova(true); }).catch(() => undefined);
+    };
+    const t = setInterval(ver, 10 * 60_000);
+    document.addEventListener("visibilitychange", ver);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", ver); };
+  }, []);
+  if (!nova) return null;
+  return (
+    <div className="faixa-topo faixa-topo--demo" role="status">
+      Há uma versão nova do portal. Termine o que está fazendo e atualize.
+      <Botao tamanho="pequeno" onClick={() => window.location.reload()}>Atualizar</Botao>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ Busca geral
+/** Só mostra o que a função da pessoa consegue abrir. */
+function paraQuem(papel: Papel, r: ResultadoBusca): ResultadoBusca[] {
+  if (papel === "loja" && r.tipo === "solicitacao") return [{ ...r, link: link("dashboard", { solicitacao: r.id }) }];
+  return podeVer(papel, r.link.replace(/^#\//, "").split("?")[0] as IdAba) ? [r] : [];
+}
+
 function Busca({ aberta, fechar }: { aberta: boolean; fechar: () => void }) {
-  const { api } = usePortal();
+  const { api, perfil } = usePortal();
   const [termo, setTermo] = useState("");
   const [resultados, setResultados] = useState<ResultadoBusca[]>([]);
   const [procurando, setProcurando] = useState(false);
@@ -62,14 +91,15 @@ function Busca({ aberta, fechar }: { aberta: boolean; fechar: () => void }) {
   const [erro, setErro] = useState<string | null>(null);
   useEffect(() => { if (!aberta) { setTermo(""); setResultados([]); setErro(null); } }, [aberta]);
   useEffect(() => {
-    if (termo.trim().length < 2) { setResultados([]); return; }
+    if (termo.trim().length < 2) { setResultados([]); setProcurando(false); return; }
+    let vivo = true;
     setProcurando(true);
     const t = setTimeout(() => {
-      api.buscar(termo).then((r) => { setResultados(r); setSel(0); setErro(null); })
-        .catch((e) => setErro((e as Error).message)).finally(() => setProcurando(false));
+      api.buscar(termo).then((r) => { if (vivo) { setResultados(r.flatMap((x) => paraQuem(perfil.papel!, x))); setSel(0); setErro(null); } })
+        .catch((e) => { if (vivo) setErro((e as Error).message); }).finally(() => { if (vivo) setProcurando(false); });
     }, 220);
-    return () => clearTimeout(t);
-  }, [termo, api]);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [termo, api, perfil.papel]);
   const abrir = (r: ResultadoBusca) => { window.location.hash = r.link.slice(1); fechar(); };
   const ICONE = { cliente: "usuario", loja: "loja", solicitacao: "fila", pessoa: "pessoas", certificado: "selo" } as const;
   return (
@@ -133,7 +163,7 @@ function Popover({ botao, children, rotulo }: { botao: (aberto: boolean, alterna
 function Avisos() {
   const { api } = usePortal();
   const [lista, setLista] = useState<Aviso[] | null>(null);
-  const ler = useCallback(() => api.avisos().then(setLista).catch(() => setLista([])), [api]);
+  const ler = useCallback(() => api.avisos().then(setLista).catch(() => setLista((l) => l ?? [])), [api]);
   useEffect(() => {
     void ler();
     const t = setInterval(ler, 60_000);
@@ -146,7 +176,7 @@ function Avisos() {
       botao={(aberto, alternar) => (
         <button className="botao botao--fantasma botao--icone" aria-expanded={aberto} aria-haspopup="dialog" style={{ position: "relative" }}
           aria-label={novos.length ? `Avisos: ${novos.length} novo${novos.length > 1 ? "s" : ""}` : "Avisos"}
-          onClick={() => { alternar(); if (!aberto && novos.length) void api.marcarAvisosLidos(novos.map((a) => a.id)).then(ler); }}>
+          onClick={() => { alternar(); if (!aberto && novos.length) void api.marcarAvisosLidos(novos.map((a) => a.id)).then(ler).catch(() => undefined); }}>
           <Icone nome="sino" />
           {novos.length > 0 && <span className="ponto-novo" aria-hidden="true" />}
         </button>
@@ -224,6 +254,7 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
       <a className="pular-para-conteudo" href="#conteudo" onClick={(e) => { e.preventDefault(); document.getElementById("conteudo")?.focus(); }}>Pular para o conteúdo</a>
       <FaixaDemo />
       <FaixaOffline />
+      <FaixaVersao />
       <header className="topo">
         <div className="topo__linha">
           <a className="topo__marca" href={link("dashboard")} aria-label="Portal Legitt, início">

@@ -2,8 +2,9 @@
 import { useMemo, useState } from "react";
 import { Botao, Campo, Carregando, ErroTela, Etiqueta, Faixa, Janela, Resumo, Selecao, Tabela, Vazio, useTorrada } from "../ui/componentes";
 import { usePortal, useCarregar } from "../app/contexto";
-import { link, type Rota } from "../app/rota";
-import { fmtData, hoje } from "../certificado/desenho";
+import { irPara, link, type Rota } from "../app/rota";
+import { fmtData } from "../certificado/desenho";
+import { hojeSP } from "../certificado/cabe";
 import type { Certificado, Cliente, Regras } from "../dados/tipos";
 import { CabecaPagina } from "./Abas";
 
@@ -17,21 +18,24 @@ const ehPerfume = (c: Certificado) => c.categoria === "Perfume";
 const precoTabela = (c: Certificado, r: Regras) => Number(r.precos[ehPerfume(c) ? "perfume" : "certificado"]);
 const valorDe = (c: Certificado, r: Regras) => (c.valor == null ? precoTabela(c, r) : Number(c.valor));
 
+export const somaDe = (l: Certificado[], r: Regras) => real(l.reduce((t, c) => t + valorDe(c, r), 0));
+
 /** O banco ainda não recebeu a atualização que liga certificados e clientes. */
 const bancoAntigo = (l: Certificado[] | null) => Boolean(l?.length && !("cliente_id" in l[0]));
 const AvisoBanco = () => (
   <Faixa tom="atencao">Falta um passo: aplicar a atualização do banco no Supabase (arquivo 20261225000003_crm_dos_certificados.sql). Até lá, os clientes dos certificados não aparecem no CRM e os valores não podem ser corrigidos.</Faixa>
 );
 
-type Periodo = "tudo" | "ano" | "mes";
+type Periodo = "tudo" | "ano" | "mes" | "passado";
+const mesAntes = (d: string) => (d.slice(5, 7) === "01" ? `${Number(d.slice(0, 4)) - 1}-12` : `${d.slice(0, 5)}${String(Number(d.slice(5, 7)) - 1).padStart(2, "0")}`);
 function usePeriodo(lista: Certificado[] | null) {
   const [periodo, setPeriodo] = useState<Periodo>("tudo");
-  const d = hoje();
-  const corte = periodo === "ano" ? d.slice(0, 4) : periodo === "mes" ? d.slice(0, 7) : "";
+  const d = hojeSP();
+  const corte = periodo === "ano" ? d.slice(0, 4) : periodo === "mes" ? d.slice(0, 7) : periodo === "passado" ? mesAntes(d) : "";
   const filtrada = useMemo(() => (lista ?? []).filter((c) => c.emissao.startsWith(corte)), [lista, corte]);
   const filtro = (
     <div className="chips" role="group" aria-label="Período">
-      {([["tudo", "Tudo"], ["ano", "Este ano"], ["mes", "Este mês"]] as const).map(([id, nome]) => (
+      {([["tudo", "Tudo"], ["ano", "Este ano"], ["mes", "Este mês"], ["passado", "Mês passado"]] as const).map(([id, nome]) => (
         <button key={id} type="button" className="chip" aria-pressed={periodo === id} onClick={() => setPeriodo(id)}>{nome}</button>
       ))}
     </div>
@@ -41,8 +45,14 @@ function usePeriodo(lista: Certificado[] | null) {
 
 function agrupar(lista: Certificado[], por: (c: Certificado) => string): [string, Certificado[]][] {
   const m = new Map<string, Certificado[]>();
-  for (const c of lista) { const k = por(c); m.set(k, [...(m.get(k) ?? []), c]); }
-  return [...m];
+  const nomes = new Map<string, string>(); // "NIKE" e "Nike" contam juntos
+  for (const c of lista) {
+    const nome = por(c).trim(), k = semAcento(nome);
+    if (!nomes.has(k)) nomes.set(k, nome);
+    const l = m.get(k);
+    if (l) l.push(c); else m.set(k, [c]);
+  }
+  return [...m].map(([k, l]) => [nomes.get(k)!, l]);
 }
 const maiores = (l: [string, Certificado[]][]) => l.sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], "pt-BR"));
 const porMes = (l: Certificado[]) => agrupar(l, (c) => c.emissao.slice(0, 7)).sort((a, b) => b[0].localeCompare(a[0]));
@@ -51,15 +61,16 @@ const autenticos = (l: Certificado[]) => l.filter((c) => c.veredito === "autenti
 // ------------------------------------------------------------------ CRM
 export function Crm({ rota }: { rota: Rota }) {
   const { api } = usePortal();
-  const { dados, erro, recarregar } = useCarregar(() => Promise.all([api.clientes(), api.historico()]), [api]);
+  const { dados, erro, recarregar } = useCarregar(() => Promise.all([api.clientes(), api.historico()]), [api], "crm");
   const [tipo, setTipo] = useState<"" | "cliente" | "loja">("");
   const [termo, setTermo] = useState("");
-  const [aberto, setAberto] = useState<string | null>(rota.params.get("id"));
+  const aberto = rota.params.get("id");
+  const fechar = () => irPara("crm");
   const clientes = dados?.[0] ?? null;
   const certs = dados?.[1] ?? null;
   const porCliente = useMemo(() => {
     const m = new Map<string, Certificado[]>();
-    for (const c of certs ?? []) for (const id of new Set([c.cliente_id, c.loja_id])) if (id) m.set(id, [...(m.get(id) ?? []), c]);
+    for (const c of certs ?? []) for (const id of new Set([c.cliente_id, c.loja_id])) if (id) { const l = m.get(id); if (l) l.push(c); else m.set(id, [c]); }
     return m;
   }, [certs]);
   const linhas = useMemo(() => {
@@ -86,9 +97,9 @@ export function Crm({ rota }: { rota: Rota }) {
             { titulo: "Certificados", celula: (c) => porCliente.get(c.id)?.length ?? 0 },
             { titulo: "Último", celula: (c) => { const u = porCliente.get(c.id)?.map((x) => x.emissao).sort().at(-1); return u ? fmtData(u) : <span className="secundario">—</span>; } },
             { titulo: "E-mail", celula: (c) => c.email ?? <span className="secundario">—</span> },
-            { titulo: "Ações", acoes: true, celula: (c) => <Botao tamanho="pequeno" onClick={() => setAberto(c.id)} aria-label={`Abrir ${c.nome}`}>Abrir</Botao> },
+            { titulo: "Ações", acoes: true, celula: (c) => <Botao tamanho="pequeno" onClick={() => irPara("crm", { id: c.id })} aria-label={`Abrir ${c.nome}`}>Abrir</Botao> },
           ]} />}
-      {atual && <Ficha key={atual.id} cliente={atual} certs={porCliente.get(atual.id) ?? []} todos={clientes!} fechar={() => setAberto(null)} mudou={() => { setAberto(null); void recarregar(); }} />}
+      {atual && <Ficha key={atual.id} cliente={atual} certs={porCliente.get(atual.id) ?? []} todos={clientes!} fechar={fechar} mudou={() => { fechar(); void recarregar(); }} />}
     </>
   );
 }
@@ -115,9 +126,10 @@ function Ficha({ cliente, certs, todos, fechar, mudou }: { cliente: Cliente; cer
       nome: nome.trim().replace(/\s+/g, " "), email: email.trim().toLowerCase() || null, instagram: insta.trim().replace(/^@+/, "") || null, observacoes: obs.trim() || null,
     }), "Cadastro salvo.");
   };
+  const sujo = nome !== cliente.nome || email !== (cliente.email ?? "") || insta !== (cliente.instagram ?? "") || obs !== (cliente.observacoes ?? "");
   const outros = todos.filter((c) => c.id !== cliente.id && c.tipo === "cliente");
   return (
-    <Janela titulo={cliente.nome} aberta fechar={fechar} pe={<><Botao onClick={fechar}>Fechar</Botao><Botao variante="principal" carregando={ocupado === "salvar"} onClick={salvar}>Salvar</Botao></>}>
+    <Janela titulo={cliente.nome} aberta fechar={fechar} sujo={sujo} pe={<><Botao onClick={fechar}>Fechar</Botao><Botao variante="principal" carregando={ocupado === "salvar"} onClick={salvar}>Salvar</Botao></>}>
       <form className="coluna" noValidate onSubmit={(e) => { e.preventDefault(); salvar(); }}>
         <Campo rotulo="Nome" value={nome} maxLength={120} onChange={(e) => setNome(e.target.value)} autoComplete="off" />
         <Campo rotulo="E-mail" type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
@@ -162,7 +174,7 @@ export function Desempenho() {
   const { api, perfil } = usePortal();
   const admin = perfil.papel === "admin";
   const { dados, erro, recarregar } = useCarregar(() => api.historico().then((l) => (admin ? l
-    : l.filter((c) => c.emitido_por === perfil.id || semAcento(c.autenticador) === semAcento(perfil.nome)))), [api, admin, perfil.id, perfil.nome]);
+    : l.filter((c) => c.emitido_por === perfil.id || semAcento(c.autenticador) === semAcento(perfil.nome)))), [api, admin, perfil.id, perfil.nome], "desempenho");
   const { filtrada: l, filtro } = usePeriodo(dados);
   const ok = autenticos(l);
   const clientes = new Set(l.map((c) => c.cliente_id ?? semAcento(c.titular)).filter(Boolean)).size;
@@ -201,14 +213,16 @@ export function Desempenho() {
 // ------------------------------------------------------------------ Financeiro
 export function Financeiro() {
   const { api } = usePortal();
-  const { dados, erro, recarregar } = useCarregar(() => Promise.all([api.historico(), api.regras()]), [api]);
+  const { dados, erro, recarregar } = useCarregar(() => Promise.all([api.historico(), api.regras()]), [api], "financeiro");
   const { filtrada: l, filtro } = usePeriodo(dados?.[0] ?? null);
   const [editar, setEditar] = useState<Certificado | null>(null);
   const [mostrar, setMostrar] = useState(50);
+  const [soEstimados, setSoEstimados] = useState(false);
   const r = dados?.[1];
   const antigo = bancoAntigo(dados?.[0] ?? null);
   const soma = (x: Certificado[]) => x.reduce((t, c) => t + valorDe(c, r!), 0);
   const estimados = l.filter((c) => c.valor == null);
+  const entradas = soEstimados ? estimados : l;
   return (
     <>
       <CabecaPagina titulo="Financeiro" texto="Entradas dos certificados do painel." />
@@ -233,7 +247,12 @@ export function Financeiro() {
           </section>
           <section className="coluna">
             <h2 className="rotulo">Entradas</h2>
-            <Tabela<Certificado> rotulo="Entradas" linhas={l.slice(0, mostrar)} chave={(c) => c.id} colunas={[
+            <div className="chips" role="group" aria-label="Filtrar entradas">
+              <button type="button" className="chip" aria-pressed={!soEstimados} onClick={() => setSoEstimados(false)}>Todas</button>
+              <button type="button" className="chip" aria-pressed={soEstimados} onClick={() => setSoEstimados(true)}>Só estimados ({estimados.length})</button>
+            </div>
+            {entradas.length === 0 && <p className="secundario pequeno">Nenhum valor estimado no período.</p>}
+            <Tabela<Certificado> rotulo="Entradas" linhas={entradas.slice(0, mostrar)} chave={(c) => c.id} colunas={[
               { titulo: "Certificado", principal: true, celula: (c) => <a className="mono" href={link("autenticacoes", { id: c.id })}>{c.id}</a> },
               { titulo: "Data", celula: (c) => fmtData(c.emissao) },
               { titulo: "Cliente", celula: (c) => c.titular || <span className="secundario">—</span> },
@@ -241,28 +260,38 @@ export function Financeiro() {
               { titulo: "Valor", celula: (c) => <>{real(valorDe(c, r))} {c.valor == null && <Etiqueta tom="neutra" icone={null}>Estimado</Etiqueta>}</> },
               ...(antigo ? [] : [{ titulo: "Ações", acoes: true, celula: (c: Certificado) => <Botao tamanho="pequeno" onClick={() => setEditar(c)} aria-label={`Editar valor de ${c.id}`}>Editar</Botao> }]),
             ]} />
-            {l.length > mostrar && <Botao onClick={() => setMostrar((n) => n + 100)}>Mostrar mais ({l.length - mostrar})</Botao>}
+            {entradas.length > mostrar && <Botao onClick={() => setMostrar((n) => n + 100)}>Mostrar mais ({entradas.length - mostrar})</Botao>}
           </section>
-          {editar && <EditarValor key={editar.id} cert={editar} atual={valorDe(editar, r)} fechar={() => setEditar(null)} mudou={() => { setEditar(null); void recarregar(); }} />}
+          {editar && <EditarValor key={editar.id} cert={editar} atual={valorDe(editar, r)} proximo={estimados.find((c) => c.id !== editar.id)}
+            fechar={() => setEditar(null)} mudou={(depois) => { setEditar(depois ?? null); void recarregar(); }} />}
         </>}
     </>
   );
 }
 
-function EditarValor({ cert, atual, fechar, mudou }: { cert: Certificado; atual: number; fechar: () => void; mudou: () => void }) {
+/** "1.234,56", "R$ 16", "16.50": devolve o número, ou null se não der para entender. */
+export function lerValor(t: string): number | null {
+  let v = t.replace(/R\$|\s/g, "");
+  if (v.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, "").replace(",", ".");
+  return /^\d{1,6}(\.\d{1,2})?$/.test(v) ? Number(v) : null;
+}
+
+function EditarValor({ cert, atual, proximo, fechar, mudou }: { cert: Certificado; atual: number; proximo?: Certificado; fechar: () => void; mudou: (depois?: Certificado) => void }) {
   const { api } = usePortal();
   const avisar = useTorrada();
-  const [texto, setTexto] = useState(atual.toFixed(2).replace(".", ","));
+  const inicial = atual.toFixed(2).replace(".", ",");
+  const [texto, setTexto] = useState(inicial);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
-  const salvar = async () => {
-    const t = texto.trim();
-    if (!/^\d{1,6}([.,]\d{1,2})?$/.test(t)) { setErro("Escreva só o valor, como 16 ou 16,50."); return; }
+  const salvar = async (depois?: Certificado) => {
+    const valor = lerValor(texto);
+    if (valor === null) { setErro("Escreva só o valor, como 16 ou 16,50."); return; }
     setOcupado(true);
-    try { await api.definirValor(cert.id, Number(t.replace(",", "."))); avisar("Valor salvo."); mudou(); } catch (e) { setErro((e as Error).message); setOcupado(false); }
+    try { await api.definirValor(cert.id, valor); avisar("Valor salvo."); mudou(depois); } catch (e) { setErro((e as Error).message); setOcupado(false); }
   };
   return (
-    <Janela titulo={`Valor de ${cert.id}`} aberta fechar={fechar} pe={<><Botao onClick={fechar}>Cancelar</Botao><Botao variante="principal" carregando={ocupado} onClick={() => void salvar()}>Salvar valor</Botao></>}>
+    <Janela titulo={`Valor de ${cert.id}`} aberta fechar={fechar} sujo={texto !== inicial} pe={<><Botao onClick={fechar}>Cancelar</Botao>{proximo && <Botao disabled={ocupado} onClick={() => void salvar(proximo)}>Salvar e ir ao próximo</Botao>}<Botao variante="principal" carregando={ocupado} onClick={() => void salvar()}>Salvar valor</Botao></>}>
+      <p className="pequeno secundario">{[[cert.marca, cert.modelo].filter(Boolean).join(" "), cert.titular, fmtData(cert.emissao)].filter(Boolean).join(" · ")}</p>
       <form noValidate onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
         <Campo rotulo="Valor cobrado (R$)" inputMode="decimal" value={texto} onChange={(e) => setTexto(e.target.value)} erro={erro} ajuda="Use 0 para cortesia." />
       </form>

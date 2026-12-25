@@ -3,12 +3,11 @@
 // O parecer é sempre de uma pessoa: nada aqui decide ou sugere autenticidade.
 import { emiteDireto, linkNova, nomeNova } from "../acesso/abas";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { usePortal, useCarregar } from "../app/contexto";
+import { useAoVivo, usePortal, useCarregar } from "../app/contexto";
 import { link, irPara, type Rota } from "../app/rota";
 import { Botao, Carregando, Cartao, ErroTela, Etiqueta, Faixa, Janela, Resumo, Selecao, Vazio, useTorrada } from "../ui/componentes";
 import { Icone } from "../ui/Icone";
 import { IRREGULARIDADES, PRESETS } from "../certificado/desenho";
-import type { Backend } from "../dados/backend";
 import {
   NOME_PAGAMENTO, type Conferencia, type EventoSolicitacao, type FotoSolicitacao, type Perfil, type Regras, type Solicitacao,
 } from "../dados/tipos";
@@ -23,17 +22,6 @@ const DESTAQUES = ["costura", "tipografia", "acabamento", "material"];
 const real = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 0 });
 const pecaDe = (s: Solicitacao) => [s.marca, s.modelo].filter(Boolean).join(" ") || "Sem marca";
 const quemDe = (s: Solicitacao) => s.loja?.nome ?? (s.cliente_nome || s.cliente?.nome || "—");
-
-/** Recarrega quando algo muda na operação (qualquer aparelho) e, por garantia, a cada 30 s. */
-function useAoVivo(api: Backend, recarregar: () => void) {
-  const ref = useRef(recarregar);
-  ref.current = recarregar;
-  useEffect(() => {
-    const parar = api.aoMudarOperacao(() => ref.current());
-    const t = setInterval(() => ref.current(), 30_000);
-    return () => { parar(); clearInterval(t); };
-  }, [api]);
-}
 
 function useEstreito(limite = 767) {
   const [e, setE] = useState(() => typeof window !== "undefined" && window.matchMedia(`(max-width: ${limite}px)`).matches);
@@ -58,19 +46,21 @@ export function Fila({ rota }: { rota: Rota }) {
   if (rota.params.has("nova")) return <NovaSolicitacao key={rota.params.get("nova") ?? ""} />;
   if (id && rota.params.has("emitir")) return <EmitirDaSolicitacao id={id} />;
   if (id) return <Analise key={id} id={id} />;
-  return <ListaFila />;
+  return <ListaFila key={rota.params.get("estado") ?? ""} estado={rota.params.get("estado")} />;
 }
 
-type Filtro = "todas" | "minhas" | "livres" | "pausadas";
+type Filtro = "todas" | "minhas" | "livres" | "analise" | "pausadas";
 
-function ListaFila() {
+const FILTRO_DO_ESTADO: Record<string, Filtro> = { na_fila: "livres", em_analise: "analise", aguardando_cliente: "pausadas" };
+
+function ListaFila({ estado }: { estado: string | null }) {
   const { api, perfil } = usePortal();
-  const lista = useCarregar(() => api.solicitacoes({ abertas: true }), [api]);
+  const lista = useCarregar(() => api.solicitacoes({ abertas: true }), [api], "fila");
   const regras = useCarregar(() => api.regras(), [api]);
   const equipe = useCarregar(() => api.equipe().catch(() => [] as Perfil[]), [api]);
   const { agora } = useRelogio(api);
   useAoVivo(api, lista.recarregar);
-  const [filtro, setFiltro] = useState<Filtro>("todas");
+  const [filtro, setFiltro] = useState<Filtro>(FILTRO_DO_ESTADO[estado ?? ""] ?? "todas");
   const [marca, setMarca] = useState("");
   const [loja, setLoja] = useState("");
   const nomes = useMemo(() => new Map((equipe.dados ?? []).map((p) => [p.id, p.nome || p.email])), [equipe.dados]);
@@ -87,6 +77,7 @@ function ListaFila() {
     (!marca || s.marca === marca) && (!loja || s.loja_id === loja)
     && (filtro === "todas" || (filtro === "minhas" && s.autenticador_id === perfil.id)
       || (filtro === "livres" && s.estado === "na_fila" && !s.autenticador_id)
+      || (filtro === "analise" && s.estado === "em_analise")
       || (filtro === "pausadas" && s.estado === "aguardando_cliente"));
 
   const naFila = todas.filter((s) => ["na_fila", "em_analise", "aguardando_cliente"].includes(s.estado)).sort(ordenar);
@@ -100,6 +91,10 @@ function ListaFila() {
   const lojas = [...new Map(todas.filter((s) => s.loja_id).map((s) => [s.loja_id!, s.loja?.nome ?? ""])).entries()];
   const visiveis = naFila.filter(filtrar);
 
+  // veio do quadro "Recebidas": leva direto ao bloco da entrada
+  const pronta = Boolean(lista.dados && r);
+  useEffect(() => { if (estado === "recebida" && pronta) document.querySelector('[aria-label="Na entrada"]')?.scrollIntoView({ block: "center" }); }, [estado, pronta]);
+
   const cartao = (s: Solicitacao) => (
     <CartaoFila key={s.id} s={s} agora={agora} regras={r} posicao={posicao.get(s.id)} meu={s.autenticador_id === perfil.id}
       autenticador={s.autenticador_id ? nomes.get(s.autenticador_id) : undefined} />
@@ -109,7 +104,7 @@ function ListaFila() {
     <>
       <CabecaPagina titulo="Fila" texto={`Quem vence primeiro fica no topo. Prazo de ${r?.prazo_minutos ?? 30} minutos.`}
         acoes={<a className="botao botao--principal" href={linkNova(perfil.papel)}><Icone nome="nova" tamanho={18} />{nomeNova(perfil.papel)}</a>} />
-      {lista.erro && !lista.dados ? <ErroTela texto={lista.erro} tentar={lista.recarregar} /> : !lista.dados || !r ? <Carregando linhas={3} /> : (
+      {lista.erro && !lista.dados ? <ErroTela texto={lista.erro} tentar={lista.recarregar} /> : regras.erro && !r ? <ErroTela texto={regras.erro} tentar={regras.recarregar} /> : !lista.dados || !r ? <Carregando linhas={3} /> : (
         <>
           <div className="resumos">
             <Resumo rotulo="Aguardando" valor={naFila.filter((s) => s.estado === "na_fila").length} rodape="Na fila, livres para assumir" icone="relogio" />
@@ -129,7 +124,7 @@ function ListaFila() {
           <Bloco titulo="Na fila" contagem={naFila.length}>
             <div className="filtros-fila">
               <div className="chips" role="group" aria-label="Filtrar a fila">
-                {([["todas", "Todas"], ["minhas", "Minhas"], ["livres", "Livres"], ["pausadas", "Pausadas"]] as const)
+                {([["todas", "Todas"], ["minhas", "Minhas"], ["livres", "Livres"], ["analise", "Em análise"], ["pausadas", "Pausadas"]] as const)
                   .filter(([f]) => f !== "minhas" || podeAutenticar)
                   .map(([f, nome]) => <button key={f} className="chip" aria-pressed={filtro === f} onClick={() => setFiltro(f)}>{nome}</button>)}
               </div>
@@ -233,8 +228,10 @@ function Analise({ id }: { id: string }) {
   if (sol.erro && !sol.dados) return <ErroTela texto={sol.erro} tentar={sol.recarregar} />;
   if (sol.carregando && !sol.dados) return <Carregando texto="Abrindo a solicitação…" />;
   if (!sol.dados) return <Vazio icone="busca" titulo="Solicitação não encontrada" texto="Ela pode ter sido cancelada ou não estar disponível para você." acao={<a className="botao" href={link("fila")}>Voltar para a fila</a>} />;
-  if (!regras.dados) return <Carregando />;
-  return <TelaAnalise s={sol.dados} fotos={fotos.dados ?? []} eventos={eventos.dados ?? []} regras={regras.dados} recarregar={recarregar} />;
+  if (regras.erro && !regras.dados) return <ErroTela texto={regras.erro} tentar={regras.recarregar} />;
+  if (fotos.erro && !fotos.dados) return <ErroTela texto={`As fotos não abriram: ${fotos.erro}`} tentar={fotos.recarregar} />;
+  if (!regras.dados || !fotos.dados) return <Carregando />;
+  return <TelaAnalise s={sol.dados} fotos={fotos.dados} eventos={eventos.dados ?? []} regras={regras.dados} recarregar={recarregar} />;
 }
 
 function TelaAnalise({ s, fotos, eventos, regras, recarregar }: {
@@ -268,10 +265,12 @@ function TelaAnalise({ s, fotos, eventos, regras, recarregar }: {
 
   // guarda a conferência enquanto a pessoa marca (só de quem está com o item)
   const primeira = useRef(true);
+  const mudou = useRef(false);
   useEffect(() => {
     if (primeira.current) { primeira.current = false; return; }
     if (!comigo) return;
-    const t = setTimeout(() => void api.salvarConferencia(s.id, conf).catch((e) => avisar((e as Error).message, true)), 600);
+    mudou.current = true;
+    const t = setTimeout(() => void api.salvarConferencia(s.id, conf).then(() => { mudou.current = false; }).catch((e) => avisar((e as Error).message, true)), 600);
     return () => clearTimeout(t);
   }, [conf]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -284,7 +283,12 @@ function TelaAnalise({ s, fotos, eventos, regras, recarregar }: {
   });
 
   const assumir = () => agir("assumir", () => api.assumir(s.id), "Item assumido. Agora ele é seu.");
-  const emitir = () => irPara("fila", { id: s.id, emitir: "1" });
+  const emitir = async () => {
+    // guarda as últimas marcações antes de sair da tela
+    setFazendo("emitir");
+    try { if (mudou.current) await api.salvarConferencia(s.id, conf); irPara("fila", { id: s.id, emitir: "1" }); }
+    catch (e) { avisar((e as Error).message, true); setFazendo(null); }
+  };
 
   // Atalhos no computador
   useEffect(() => {
@@ -293,7 +297,7 @@ function TelaAnalise({ s, fotos, eventos, regras, recarregar }: {
       const alvo = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(alvo.tagName) || document.querySelector(".janela")) return;
       if (e.key === "a" && s.estado === "na_fila" && autentica) { e.preventDefault(); void assumir(); }
-      if (e.key === "e" && comigo) { e.preventDefault(); emitir(); }
+      if (e.key === "e" && comigo) { e.preventDefault(); void emitir(); }
       if (e.key === "p" && aberta && s.estado !== "aguardando_cliente" && (s.estado !== "em_analise" || comigo)) { e.preventDefault(); setJanela("pedir"); }
     };
     window.addEventListener("keydown", f);
@@ -520,6 +524,16 @@ function FotosDaSolicitacao({ s, fotos, faltam, obrigatorias, regras, recarregar
   const remover = async (f: FotoSolicitacao) => {
     try { await api.removerFoto(f); recarregar(); } catch (e) { avisar((e as Error).message, true); }
   };
+  // a pessoa viu a foto e achou suficiente: vale como aprovada
+  const aceitar = async (f: FotoSolicitacao) => {
+    setEnviando(f.rotulo);
+    try {
+      const b = await (await fetch(f.url)).blob();
+      await api.enviarFoto(s.id, b, { rotulo: f.rotulo, largura: f.largura, altura: f.altura, nitidez: f.nitidez, ok: true });
+      await api.removerFoto(f);
+      avisar("Foto aceita.");
+    } catch (e) { avisar((e as Error).message, true); } finally { setEnviando(null); recarregar(); }
+  };
   const ruins = fotos.filter((f) => !f.ok);
   return (
     <Cartao>
@@ -535,6 +549,7 @@ function FotosDaSolicitacao({ s, fotos, faltam, obrigatorias, regras, recarregar
             <li key={r} className={ok ? "ok" : "falta"}>
               <Icone nome={ok ? "certo" : "alerta"} tamanho={16} />
               <span>{r}{!ok && tem ? " (enviada, não passou)" : ""}</span>
+              {!ok && tem && equipe && <Botao tamanho="pequeno" disabled={Boolean(enviando)} onClick={() => void aceitar(tem)} aria-label={`Aceitar a foto: ${r}`}>Aceitar assim</Botao>}
               {!ok && (
                 <label className="botao botao--pequeno">
                   {enviando === r ? "Enviando…" : "Enviar"}
@@ -557,7 +572,7 @@ function FotosDaSolicitacao({ s, fotos, faltam, obrigatorias, regras, recarregar
         ))}
       </div>
       {faltam.length > 0 && equipe && !s.loja && (
-        <MensagemPronta texto={mensagemPedindoFotos(s.cliente_nome, faltam.map((r) => (fotos.some((f) => f.rotulo === r) ? `${r} (a enviada não ficou boa)` : r)))} instagram={s.instagram} />
+        <MensagemPronta texto={mensagemPedindoFotos(s.cliente_nome, faltam.map((r) => (fotos.some((f) => f.rotulo === r) ? `${r} (a enviada não ficou boa)` : r)))} instagram={s.instagram} email={s.email} />
       )}
     </Cartao>
   );
@@ -804,11 +819,14 @@ export function SolicitacaoDaLoja({ id }: { id: string }) {
   const [indo, setIndo] = useState(false);
   const s = sol.dados;
   if (sol.erro && !s) return <ErroTela texto={sol.erro} tentar={sol.recarregar} />;
+  if (regras.erro && !regras.dados) return <ErroTela texto={regras.erro} tentar={regras.recarregar} />;
   if (!s || !regras.dados) return sol.carregando || !regras.dados ? <Carregando /> : <Vazio icone="busca" titulo="Solicitação não encontrada" acao={<a className="botao" href={link("dashboard")}>Voltar</a>} />;
   const obrigatorias = fotosObrigatorias(regras.dados, s.categoria, s.servico);
   const lista = fotos.dados ?? [];
   const faltam = obrigatorias.filter((r) => !lista.some((f) => f.rotulo === r && f.ok));
   const podeFotos = s.estado === "recebida" || s.estado === "aguardando_cliente";
+  const pedidaEm = (eventos.dados ?? []).filter((e) => e.tipo === "pedido_fotos").map((e) => e.quando).sort().pop() ?? "";
+  const mandou = lista.some((f) => f.criado_em > pedidaEm);
   return (
     <>
       <div className="cabeca-pagina">
@@ -827,7 +845,7 @@ export function SolicitacaoDaLoja({ id }: { id: string }) {
           <Visor fotos={lista} usar={[]} podeEscolher={false} alternarUso={() => undefined} />
           {podeFotos && <FotosDaSolicitacao s={s} fotos={lista} faltam={faltam} obrigatorias={obrigatorias} regras={regras.dados} recarregar={recarregar} />}
           {s.estado === "aguardando_cliente" && (
-            <Botao variante="principal" largo icone="certo" carregando={indo}
+            <Botao variante="principal" largo icone="certo" carregando={indo} disabled={!mandou}
               onClick={async () => { setIndo(true); try { await api.retomar(s.id); avisar("Avisamos a Legitt. A análise continua."); recarregar(); } catch (e) { avisar((e as Error).message, true); } finally { setIndo(false); } }}>
               Enviei as fotos
             </Botao>

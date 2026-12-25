@@ -118,6 +118,8 @@ export function TrazerDaGaleria() {
     existe && "Este número já está no portal.",
   ].filter(Boolean) as string[];
 
+  // já salvos nesta visita: tentar de novo envia só a imagem
+  const guardados = useRef(new Set<string>());
   const salvar = async () => {
     if (!item || problemas.length) return;
     setErro(null); setSalvando(true);
@@ -132,9 +134,10 @@ export function TrazerDaGaleria() {
         autenticador: form.autenticador.trim(), colaborador: form.colaborador.trim(), emissao: form.emissao,
         validade: form.permanente ? "" : form.validade, link: "", marcaDagua: true,
       };
-      const r = await api.importarCertificados([cert], false);
+      const r = guardados.current.has(cert.id) ? { novos: [], existentes: [], invalidos: [] } : await api.importarCertificados([cert], false);
       if (r.invalidos.length) throw new Error(`Não deu para salvar: ${r.invalidos[0].motivo}.`);
       if (r.existentes.length) { setExiste(true); throw new Error("Este número já está no portal. Pule esta imagem."); }
+      guardados.current.add(cert.id);
       try { await api.enviarImagem(cert.id, blob); }
       catch (e) { if (!/já foi guardada/.test((e as Error).message)) throw new Error("O certificado foi salvo, mas a imagem não. Toque em Salvar de novo para enviar a imagem."); }
       mudarItem(item.chave, { situacao: "salvo", id: cert.id });

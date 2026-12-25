@@ -1,7 +1,7 @@
 // Envio manual ao cliente: PDF, destinatário, assunto e mensagem prontos.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePortal, useCarregar } from "../app/contexto";
-import { Botao, Campo, Faixa, useTorrada } from "../ui/componentes";
+import { Botao, Campo, ErroTela, Faixa, useTorrada } from "../ui/componentes";
 import { baixar } from "../certificado/desenho";
 import { linkGmail, linkMailto, mensagemEntrega } from "../certificado/mensagem";
 import type { Certificado } from "../dados/tipos";
@@ -9,7 +9,7 @@ import { copiar } from "./NovaSolicitacao";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-export function EnviarCliente({ cert, pdf, cliente, aoMarcar }: { cert: Certificado; pdf: Uint8Array; cliente?: string; aoMarcar: (para: string) => void }) {
+export function EnviarCliente({ cert, pdf, cliente, aoMarcar }: { cert: Certificado; pdf: Uint8Array | null; cliente?: string; aoMarcar: (para: string) => void }) {
   const { api } = usePortal();
   const avisar = useTorrada();
   const regras = useCarregar(() => api.regras(), [api]);
@@ -18,10 +18,23 @@ export function EnviarCliente({ cert, pdf, cliente, aoMarcar }: { cert: Certific
   const [aberto, setAberto] = useState<"" | "gmail" | "celular">("");
   const [marcando, setMarcando] = useState(false);
   const [falha, setFalha] = useState<string | null>(null);
-  const arquivo = useMemo(() => new File([pdf as BlobPart], `${cert.id}.pdf`, { type: "application/pdf" }), [pdf, cert.id]);
+  const arquivo = useMemo(() => pdf && new File([pdf as BlobPart], `${cert.id}.pdf`, { type: "application/pdf" }), [pdf, cert.id]);
   // No celular o PDF já vai anexado pelo menu de compartilhar do aparelho
-  const celular = useMemo(() => matchMedia("(pointer: coarse)").matches && Boolean(navigator.canShare?.({ files: [arquivo] })), [arquivo]);
-  if (regras.erro) return <Faixa tom="erro">Não foi possível preparar a mensagem: {regras.erro}</Faixa>;
+  const celular = useMemo(() => matchMedia("(pointer: coarse)").matches && Boolean(arquivo && navigator.canShare?.({ files: [arquivo!] })), [arquivo]);
+  // Ao voltar do e-mail, o botão de confirmar já está à mão
+  const confirmar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!aberto) return;
+    const voltou = () => {
+      if (document.visibilityState !== "visible") return;
+      confirmar.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      confirmar.current?.querySelector("button")?.focus({ preventScroll: true });
+    };
+    window.addEventListener("focus", voltou);
+    document.addEventListener("visibilitychange", voltou);
+    return () => { window.removeEventListener("focus", voltou); document.removeEventListener("visibilitychange", voltou); };
+  }, [aberto]);
+  if (regras.erro) return <ErroTela texto={`Não foi possível preparar a mensagem: ${regras.erro}`} tentar={regras.recarregar} />;
   if (!regras.dados) return null;
   const { assunto, texto } = mensagemEntrega(cert, regras.dados, cliente);
   const para = email.trim();
@@ -34,13 +47,13 @@ export function EnviarCliente({ cert, pdf, cliente, aoMarcar }: { cert: Certific
   const abrirGmail = () => {
     if (!valido()) return;
     window.open(linkGmail(para, assunto, texto), "_blank", "noopener");
-    baixar(pdf, `${cert.id}.pdf`, "application/pdf");
+    if (pdf) baixar(pdf, `${cert.id}.pdf`, "application/pdf");
     setAberto("gmail");
   };
   const compartilhar = async () => {
     if (!valido()) return;
     void copiar(para);
-    try { await navigator.share({ files: [arquivo], title: assunto, text: texto }); setAberto("celular"); }
+    try { await navigator.share({ files: [arquivo!], title: assunto, text: texto }); setAberto("celular"); }
     catch (e) { if ((e as Error).name !== "AbortError") avisar("Não foi possível compartilhar. Use Abrir o Gmail.", true); }
   };
   const marcar = async () => {
@@ -61,12 +74,12 @@ export function EnviarCliente({ cert, pdf, cliente, aoMarcar }: { cert: Certific
         onChange={(e) => setEmail(e.target.value)} erro={erro} ajuda={cert.enviado_em ? `Marcado como enviado para ${cert.enviado_para}.` : undefined} />
       {celular
         ? <Botao variante="principal" largo icone="email" onClick={() => void compartilhar()}>Enviar com o PDF anexado</Botao>
-        : <Botao variante="principal" largo icone="email" onClick={abrirGmail}>Baixar PDF e abrir o Gmail</Botao>}
+        : <Botao variante="principal" largo icone="email" onClick={abrirGmail}>{pdf ? "Baixar PDF e abrir o Gmail" : "Abrir o Gmail"}</Botao>}
       <p className="pequeno secundario">{celular
         ? "Escolha o Gmail. O e-mail do cliente já fica copiado: é só colar em \"Para\"."
-        : "O e-mail abre preenchido. Arraste o PDF baixado para dentro dele e envie."}</p>
-      {aberto && <Faixa tom="ok">{aberto === "gmail" ? `Anexe o ${cert.id}.pdf (está nos downloads) e envie.` : "Confira o destinatário antes de enviar."} Depois, toque em Marcar como enviado.</Faixa>}
-      <Botao variante={aberto ? "principal" : "secundario"} icone="certo" carregando={marcando} onClick={() => void marcar()}>Marcar como enviado</Botao>
+        : !pdf ? "A imagem deste certificado não está no portal: anexe o PDF que você tem e marque como enviado." : "O e-mail abre preenchido. Arraste o PDF baixado para dentro dele e envie."}</p>
+      {aberto && <Faixa tom="ok">{aberto === "gmail" ? `Anexe o ${cert.id}.pdf${pdf ? " (está nos downloads)" : ""} e envie.` : "Confira o destinatário antes de enviar."} Depois, toque em Marcar como enviado.</Faixa>}
+      <div ref={confirmar} className="coluna"><Botao variante={aberto ? "principal" : "secundario"} icone="certo" carregando={marcando} onClick={() => void marcar()}>Marcar como enviado</Botao></div>
       {falha && <Faixa tom="erro">{falha}</Faixa>}
       <details className="mais-opcoes">
         <summary>Ver a mensagem ou copiar</summary>
