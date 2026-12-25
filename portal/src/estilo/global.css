@@ -409,7 +409,7 @@ select.entrada {
   color: var(--texto-2); font-size: 13px; font-weight: 500; cursor: pointer; min-width: 44px;
 }
 .chip[aria-pressed="true"] { background: var(--texto); color: var(--fundo); border-color: var(--texto); }
-.chip:not([aria-pressed="true"]):hover { color: var(--texto); border-color: #45453F; }
+.chip:not([aria-pressed="true"], [aria-checked="true"]):hover { color: var(--texto); border-color: #45453F; }
 .sub-abas { display: flex; gap: 4px; border-bottom: 1px solid var(--borda); overflow-x: auto; scrollbar-width: none; }
 .sub-abas::-webkit-scrollbar { display: none; }
 .sub-aba {
@@ -603,3 +603,8 @@ label.botao { cursor: pointer; }
 .popover__item--link[href]:hover { background: var(--elevado); }
 .resumo__valor--texto { font-size: 22px; line-height: 1.15; }
 .resumo__valor--texto .num { white-space: normal; }
+
+/* Novo certificado: opções já preenchidas ficam recolhidas */
+.mais-opcoes summary { cursor: pointer; min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-weight: 600; }
+.mais-opcoes summary .secundario { font-weight: 400; }
+.mais-opcoes[open] summary { margin-bottom: 12px; }

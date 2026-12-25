@@ -1,6 +1,7 @@
 // Operação (fase 3): fila em cartões com prazo ao vivo, tela de análise,
 // emissão ligada à solicitação e a visão da loja parceira.
 // O parecer é sempre de uma pessoa: nada aqui decide ou sugere autenticidade.
+import { emiteDireto, linkNova, nomeNova } from "../acesso/abas";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePortal, useCarregar } from "../app/contexto";
 import { link, irPara, type Rota } from "../app/rota";
@@ -52,7 +53,9 @@ const faltandoDe = (s: Solicitacao, r: Regras) => fotosObrigatorias(r, s.categor
 // Fila
 // ============================================================================
 export function Fila({ rota }: { rota: Rota }) {
+  const { perfil } = usePortal();
   const id = rota.params.get("id");
+  if (rota.params.has("nova") && emiteDireto(perfil.papel)) return <Emissao key={rota.params.get("nova")} />;
   if (rota.params.has("nova")) return <NovaSolicitacao key={rota.params.get("nova") ?? ""} />;
   if (id && rota.params.has("emitir")) return <EmitirDaSolicitacao id={id} />;
   if (id) return <Analise key={id} id={id} />;
@@ -106,7 +109,7 @@ function ListaFila() {
   return (
     <>
       <CabecaPagina titulo="Fila" texto={`Quem vence primeiro fica no topo. Prazo de ${r?.prazo_minutos ?? 30} minutos.`}
-        acoes={<a className="botao botao--principal" href={link("fila", { nova: "1" })}><Icone nome="nova" tamanho={18} />Nova solicitação</a>} />
+        acoes={<a className="botao botao--principal" href={linkNova(perfil.papel)}><Icone nome="nova" tamanho={18} />{nomeNova(perfil.papel)}</a>} />
       {lista.erro && !lista.dados ? <ErroTela texto={lista.erro} tentar={lista.recarregar} /> : !lista.dados || !r ? <Carregando linhas={3} /> : (
         <>
           <div className="resumos">

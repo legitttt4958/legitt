@@ -25,7 +25,7 @@ const NOME_VEREDITO: Record<Veredito, string> = { autentico: "Autêntico", inaut
 export function Autenticacoes({ rota }: { rota: Rota }) {
   const { perfil } = usePortal();
   const podeEmitir = perfil.papel === "admin" || perfil.papel === "autenticador";
-  if (rota.params.has("novo") && podeEmitir) return <Emissao />;
+  if (rota.params.has("novo") && podeEmitir) return <Emissao key={rota.params.get("novo")} />;
   if (rota.params.has("galeria") && perfil.papel === "admin") return <TrazerDaGaleria />;
   return <Arquivo rota={rota} podeEmitir={podeEmitir} />;
 }
@@ -232,10 +232,14 @@ function formDaSolicitacao(s: Solicitacao, fotos: FotoCert[], autenticador: stri
 export function Emissao({ origem }: { origem?: OrigemEmissao }) {
   const { api, perfil } = usePortal();
   const avisar = useTorrada();
-  const nomePadrao = RESPONSAVEIS.find((n) => n.toLowerCase() === (perfil.nome || "").toLowerCase()) ?? "";
+  // O nome de quem entrou; se não estiver na lista, o último que esta mesma pessoa escolheu.
+  const guardaNome = `legitt-portal:autenticador:${perfil.id}`;
+  const [nomePadrao] = useState(() => RESPONSAVEIS.find((n) => n.toLowerCase() === (perfil.nome || "").toLowerCase())
+    ?? RESPONSAVEIS.find((n) => n === localStorage.getItem(guardaNome)) ?? "");
   const [f, setF] = useState<Formulario>(() => (origem ? formDaSolicitacao(origem.sol, origem.fotos, nomePadrao) : lerRascunho(nomePadrao)));
-  // Vindo da fila, o parecer começa sem escolha: quem decide é sempre a pessoa.
-  const [escolhido, setEscolhido] = useState(!origem);
+  // O parecer começa sem escolha: quem decide é sempre a pessoa.
+  const [escolhido, setEscolhido] = useState(false);
+  const [tocado, setTocado] = useState(false);
   const [previa, setPrevia] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState(false);
   const [emitindo, setEmitindo] = useState(false);
@@ -266,7 +270,24 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
     return () => { vivo = false; clearTimeout(t); };
   }, [f, resultado]);
 
+  const perfume = f.categoria === "Perfume";
+  const doModelo = (modelo: string) => (PRESETS[f.marca]?.modelos ?? []).map((m) => m.split("|")).find(([n]) => n === modelo) ?? [];
+  const trocarServico = (paraPerfume: boolean) => {
+    if (paraPerfume === perfume) return;
+    const p = paraPerfume ? undefined : PRESETS[f.marca];
+    const [, categoria, materiais] = doModelo(f.modelo);
+    setF((x) => ({ ...x, categoria: paraPerfume ? "Perfume" : categoria || p?.categoria || "", materiais: paraPerfume ? "" : materiais || p?.materiais || "",
+      pontos: x.veredito === "inautentico" ? x.pontos : p?.pontos ?? [] }));
+  };
+
+  // "PLAY x Converse|Tênis|Lona": o modelo conhecido já traz categoria e materiais
+  const escolherModelo = (modelo: string) => {
+    const [, categoria, materiais] = doModelo(modelo);
+    setF((x) => ({ ...x, modelo, ...(perfume ? {} : { categoria: categoria || x.categoria, materiais: materiais || x.materiais }) }));
+  };
+
   const escolherMarca = (marca: string) => {
+    if (perfume) { mudar("marca", marca); return; }
     const p = PRESETS[marca];
     setF((x) => ({
       ...x, marca,
@@ -278,7 +299,7 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
 
   const conferidos = (v: Veredito) => (v === "autentico" ? origem?.sol.conferencia.pontos : origem?.sol.conferencia.irregularidades) ?? [];
   const trocarParecer = (v: Veredito) => {
-    setF((x) => (x.veredito === v && escolhido ? x : { ...x, veredito: v, pontos: origem ? conferidos(v) : (x.veredito === v ? x.pontos : []) }));
+    setF((x) => (x.veredito === v && escolhido ? x : { ...x, veredito: v, pontos: origem ? conferidos(v) : x.veredito === v ? x.pontos : v === "autentico" && !perfume ? PRESETS[x.marca]?.pontos ?? [] : [] }));
     setEscolhido(true);
   };
   const alternarPonto = (p: string) => setF((x) => ({ ...x, pontos: x.pontos.includes(p) ? x.pontos.filter((y) => y !== p) : [...x.pontos, p] }));
@@ -297,11 +318,16 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
     } catch { avisar("Não foi possível ler uma das fotos.", true); } finally { setLendoFotos(false); }
   };
 
+  const emailRuim = Boolean(f.email_cliente.trim()) && !EMAIL.test(f.email_cliente.trim());
+  // Peça de loja parceira pode ficar sem e-mail: a loja baixa o certificado pelo portal.
+  const emailFalta = !origem && !f.email_cliente.trim() && !f.loja_id;
   const problemas = [
+    !origem && !f.titular.trim() && "Informe o nome do cliente.",
+    emailFalta && "Informe o e-mail para receber o certificado.",
     !escolhido && "Escolha o parecer.",
     !f.marca.trim() && "Informe a marca.",
     !f.autenticador.trim() && "Escolha o autenticador.",
-    f.email_cliente.trim() && !EMAIL.test(f.email_cliente.trim()) && "Confira o e-mail do cliente.",
+    emailRuim && "Confira o e-mail do cliente.",
     !f.permanente && !f.validade && "Informe a validade ou marque como permanente.",
   ].filter(Boolean) as string[];
 
@@ -318,6 +344,7 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
         ...(origem ? { solicitacao_id: origem.sol.id } : {}),
       };
       const cert = await api.emitir(pedido);
+      localStorage.setItem(guardaNome, f.autenticador);
       const imagem = await imagemEmAlta(paraDesenho(cert, f.fotos), cache.current);
       setResultado({ cert, imagem });
       setConfirmar(false);
@@ -332,24 +359,140 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
 
   if (resultado) {
     return <Emitido cert={resultado.cert} imagem={resultado.imagem} fotos={f.fotos} solicitacao={origem?.sol}
-      outro={() => { setResultado(null); setF(formVazio(f.autenticador)); setPrevia(null); }} />;
+      outro={() => { setResultado(null); setF(formVazio(f.autenticador)); setPrevia(null); setEscolhido(false); setTocado(false); }} />;
   }
 
   const lista = f.veredito === "inautentico" ? IRREGULARIDADES : PONTOS;
+  const campoAutenticador = (
+      <Selecao rotulo="Autenticador" value={f.autenticador} onChange={(e) => mudar("autenticador", e.target.value)}>
+        <option value="">Escolha</option>
+        {RESPONSAVEIS.map((n) => <option key={n} value={n}>{n}</option>)}
+      </Selecao>
+  );
   return (
     <>
-      <CabecaPagina titulo={origem ? `Emitir · solicitação #${origem.sol.numero}` : "Emitir certificado"}
-        texto={origem ? "Dados e fotos vieram da solicitação. Escolha o parecer, confira a prévia e emita." : "Preencha, confira a prévia e emita. O número, o código e a Cifra são criados no servidor."}
+      <CabecaPagina titulo={origem ? `Emitir · solicitação #${origem.sol.numero}` : "Novo certificado"}
+        texto={origem ? "Dados e fotos vieram da solicitação. Escolha o parecer, confira a prévia e emita." : "Cliente, peça, fotos e parecer. O certificado sai na hora e vai para o e-mail do cliente."}
         acoes={<a className="botao" href={origem ? link("fila", { id: origem.sol.id }) : link("autenticacoes")}><Icone nome="voltar" tamanho={18} />Voltar</a>} />
       {chave.dados === false && <Faixa tom="atencao">A chave de assinatura ainda não foi guardada no portal. Guarde em Administração › Chave de assinatura antes de emitir.</Faixa>}
       <div className="grade-emissao">
-        <form className="coluna" noValidate onSubmit={(e) => { e.preventDefault(); if (!problemas.length) setConfirmar(true); }}>
+        <form className="coluna" noValidate onSubmit={(e) => { e.preventDefault(); setTocado(true); if (!problemas.length) setConfirmar(true); }}>
+          {!origem ? <>
+          <Secao numero={1} titulo="Cliente">
+            <div className="grade-2">
+              <Campo rotulo="Nome do cliente" value={f.titular} onChange={(e) => mudar("titular", e.target.value)} autoComplete="off"
+                erro={tocado && !f.titular.trim() ? "Informe o nome." : null} />
+              <Campo rotulo="E-mail para receber o certificado" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" placeholder="email@cliente.com"
+                value={f.email_cliente} onChange={(e) => mudar("email_cliente", e.target.value)}
+                erro={tocado && emailFalta ? "Informe o e-mail." : tocado && emailRuim ? "Este e-mail parece incompleto." : null} />
+            </div>
+          </Secao>
+
+          <Secao numero={2} titulo="Peça">
+            <div className="chips" role="radiogroup" aria-label="Serviço">
+              {([false, true] as const).map((v) => (
+                <button key={String(v)} type="button" role="radio" aria-checked={perfume === v} className="chip chip--escolha" onClick={() => trocarServico(v)}>
+                  {v ? "Autenticação de perfume" : "Autenticação de peça"}
+                </button>
+              ))}
+            </div>
+            <div className="grade-2">
+            <Campo rotulo="Marca" list="lista-marcas" value={f.marca} onChange={(e) => escolherMarca(e.target.value)} placeholder="Buscar ou digitar a marca" autoComplete="off" />
+            <datalist id="lista-marcas">{Object.keys(PRESETS).sort((a, b) => a.localeCompare(b, "pt-BR")).map((m) => <option key={m} value={m} />)}</datalist>
+              <Campo rotulo="Modelo" list="lista-modelos" value={f.modelo} onChange={(e) => escolherModelo(e.target.value)} autoComplete="off" />
+              <datalist id="lista-modelos">{[...(PRESETS[f.marca]?.modelos ?? []).map((m) => m.split("|")[0]), ...MODELOS].map((m) => <option key={m} value={m} />)}</datalist>
+              {!perfume && <>
+              <Campo rotulo="Categoria" list="lista-categorias" value={f.categoria} onChange={(e) => mudar("categoria", e.target.value)} autoComplete="off" />
+              <datalist id="lista-categorias">{CATEGORIAS.map((m) => <option key={m} value={m} />)}</datalist>
+              </>}
+            </div>
+          </Secao>
+
+          <Secao numero={3} titulo="Fotos" detalhe={`${f.fotos.length} de ${MAX_FOTOS}`}>
+            {f.fotos.length > 0 && (
+              <ul className="fotos-grade">
+                {f.fotos.map((foto, i) => (
+                  <li key={i} className="foto-item">
+                    <img src={foto.src} alt={`Foto ${i + 1}`} />
+                    <Campo rotulo={`Legenda da foto ${i + 1}`} ocultarRotulo placeholder="Legenda (opcional)" value={foto.legenda ?? ""}
+                      onChange={(e) => setF((x) => ({ ...x, fotos: x.fotos.map((y, j) => (j === i ? { ...y, legenda: e.target.value } : y)) }))} />
+                    <Botao tamanho="pequeno" variante="fantasma" icone="fechar" onClick={() => setF((x) => ({ ...x, fotos: x.fotos.filter((_, j) => j !== i) }))}>Tirar foto {i + 1}</Botao>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {f.fotos.length < MAX_FOTOS && (
+              <label className="botao subir-fotos">
+                {lendoFotos ? <span className="girando" style={{ display: "inline-flex" }}><Icone nome="recarregar" tamanho={18} /></span> : <Icone nome="foto" tamanho={18} />}
+                {f.fotos.length ? "Adicionar mais fotos" : "Escolher fotos"}
+                <input type="file" accept="image/*" multiple className="so-leitor" onChange={(e) => { void adicionarFotos(e.target.files); e.target.value = ""; }} />
+              </label>
+            )}
+          </Secao>
+
+          <Secao numero={4} titulo="Parecer">
+            <div className="chips" role="radiogroup" aria-label="Parecer">
+              {(["autentico", "inautentico"] as const).map((v) => (
+                <button key={v} type="button" role="radio" aria-checked={escolhido && f.veredito === v} className={`chip chip--parecer chip--${v}`} onClick={() => trocarParecer(v)}>{NOME_VEREDITO[v]}</button>
+              ))}
+            </div>
+            <div className="campo">
+              <span className="campo__rotulo" id="rotulo-pontos">{f.veredito === "inautentico" ? "Irregularidades encontradas" : "Pontos verificados"}</span>
+              <div className="chips" role="group" aria-labelledby="rotulo-pontos">
+                {lista.map((p) => <button key={p} type="button" className="chip" aria-pressed={f.pontos.includes(p)} onClick={() => alternarPonto(p)}>{p}</button>)}
+              </div>
+            </div>
+            {!nomePadrao && <div className="grade-2">{campoAutenticador}</div>}
+          </Secao>
+
+          <details className="cartao mais-opcoes">
+            <summary>Mais opções <span className="pequeno secundario">já preenchidas; abra só se precisar mudar</span></summary>
+            <div className="coluna">
+            <Selecao rotulo="Método" value={f.metodo} onChange={(e) => mudar("metodo", e.target.value)}>
+              {METODOS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </Selecao>
+              <div className="grade-2">
+              <Campo rotulo="Materiais" value={f.materiais} onChange={(e) => mudar("materiais", e.target.value)} />
+              <Selecao rotulo="Conservação" value={f.condicao} onChange={(e) => mudar("condicao", e.target.value)}>
+                <option value="">Não informar</option>
+                {CONSERVACAO.map((c) => <option key={c} value={c}>{c}</option>)}
+              </Selecao>
+              {nomePadrao && campoAutenticador}
+              <Selecao rotulo="Colaborador (opcional)" value={f.colaborador} onChange={(e) => mudar("colaborador", e.target.value)}>
+                <option value="">Nenhum</option>
+                {RESPONSAVEIS.filter((n) => n !== f.autenticador).map((n) => <option key={n} value={n}>{n}</option>)}
+              </Selecao>
+              <Selecao rotulo="Loja parceira (opcional)" value={f.loja_id ?? ""} onChange={(e) => mudar("loja_id", e.target.value || null)} ajuda="A loja passa a ver este certificado no portal.">
+                <option value="">Nenhuma</option>
+                {(lojas.dados ?? []).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+              </Selecao>
+              <Campo rotulo="Transferido de (opcional)" placeholder="Número do certificado anterior" value={f.anterior} onChange={(e) => mudar("anterior", e.target.value.toUpperCase())} />
+              </div>
+            <div className="campo">
+              <label className="campo__rotulo" htmlFor="obs">Observações</label>
+              <textarea id="obs" className="entrada area" rows={3} value={f.observacoes} onChange={(e) => mudar("observacoes", e.target.value)} />
+            </div>
+            <div className="grade-2">
+              <Campo rotulo="Emissão" type="date" value={f.emissao} onChange={(e) => mudar("emissao", e.target.value)} />
+              <Campo rotulo="Validade" type="date" value={f.permanente ? "" : f.validade} disabled={f.permanente} onChange={(e) => mudar("validade", e.target.value)} />
+            </div>
+            <label className="linha" style={{ minHeight: 44, cursor: "pointer" }}>
+              <input type="checkbox" checked={f.permanente} onChange={(e) => mudar("permanente", e.target.checked)} style={{ width: 20, height: 20, accentColor: "#F5F5F2" }} />
+              <span>Validade permanente</span>
+            </label>
+            <label className="linha" style={{ minHeight: 44, cursor: "pointer" }}>
+              <input type="checkbox" checked={f.marcaDagua} onChange={(e) => mudar("marcaDagua", e.target.checked)} style={{ width: 20, height: 20, accentColor: "#F5F5F2" }} />
+              <span>Marca d'água legitt nas fotos</span>
+            </label>
+            </div>
+          </details>
+          </> : <>
           <Secao numero={1} titulo="Peça">
             <Campo rotulo="Marca" list="lista-marcas" value={f.marca} onChange={(e) => escolherMarca(e.target.value)} placeholder="Buscar ou digitar a marca" autoComplete="off" />
             <datalist id="lista-marcas">{Object.keys(PRESETS).sort((a, b) => a.localeCompare(b, "pt-BR")).map((m) => <option key={m} value={m} />)}</datalist>
             <div className="grade-2">
-              <Campo rotulo="Modelo" list="lista-modelos" value={f.modelo} onChange={(e) => mudar("modelo", e.target.value)} autoComplete="off" />
-              <datalist id="lista-modelos">{[...(PRESETS[f.marca]?.modelos ?? []), ...MODELOS].map((m) => <option key={m} value={m} />)}</datalist>
+              <Campo rotulo="Modelo" list="lista-modelos" value={f.modelo} onChange={(e) => escolherModelo(e.target.value)} autoComplete="off" />
+              <datalist id="lista-modelos">{[...(PRESETS[f.marca]?.modelos ?? []).map((m) => m.split("|")[0]), ...MODELOS].map((m) => <option key={m} value={m} />)}</datalist>
               <Campo rotulo="Categoria" list="lista-categorias" value={f.categoria} onChange={(e) => mudar("categoria", e.target.value)} autoComplete="off" />
               <datalist id="lista-categorias">{CATEGORIAS.map((m) => <option key={m} value={m} />)}</datalist>
               <Campo rotulo="Materiais" value={f.materiais} onChange={(e) => mudar("materiais", e.target.value)} />
@@ -411,10 +554,7 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
             <div className="grade-2">
               <Campo rotulo="Titular" value={f.titular} onChange={(e) => mudar("titular", e.target.value)} autoComplete="off" />
               <Campo rotulo={origem ? "E-mail do cliente" : "E-mail do cliente (opcional)"} type="email" inputMode="email" autoComplete="off" value={f.email_cliente} onChange={(e) => mudar("email_cliente", e.target.value)} />
-              <Selecao rotulo="Autenticador" value={f.autenticador} onChange={(e) => mudar("autenticador", e.target.value)}>
-                <option value="">Escolha</option>
-                {RESPONSAVEIS.map((n) => <option key={n} value={n}>{n}</option>)}
-              </Selecao>
+              {campoAutenticador}
               <Selecao rotulo="Colaborador (opcional)" value={f.colaborador} onChange={(e) => mudar("colaborador", e.target.value)}>
                 <option value="">Nenhum</option>
                 {RESPONSAVEIS.filter((n) => n !== f.autenticador).map((n) => <option key={n} value={n}>{n}</option>)}
@@ -438,8 +578,10 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
             </label>
           </Secao>
 
-          {problemas.length > 0 && <Faixa tom="atencao">{problemas.join(" ")}</Faixa>}
-          <Botao type="submit" variante="principal" largo icone="selo" disabled={problemas.length > 0 || chave.dados === false}>Emitir certificado</Botao>
+          </>}
+
+          {problemas.length > 0 && (origem || tocado) && <Faixa tom="atencao">{problemas.join(" ")}</Faixa>}
+          <Botao type="submit" variante="principal" largo icone="selo" disabled={(Boolean(origem) && problemas.length > 0) || chave.dados === false}>{origem ? "Emitir certificado" : "Gerar certificado"}</Botao>
         </form>
 
         <aside className="coluna previa-lateral" aria-label="Prévia do certificado">
@@ -457,7 +599,8 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
         <dl className="dados">
           <Dado rotulo="Parecer"><Etiqueta tom={f.veredito === "autentico" ? "ok" : "erro"}>{NOME_VEREDITO[f.veredito]}</Etiqueta></Dado>
           <Dado rotulo="Peça">{[f.marca, f.modelo, f.categoria].filter(Boolean).join(" · ")}</Dado>
-          <Dado rotulo="Titular">{f.titular || "—"}</Dado>
+          <Dado rotulo={origem ? "Titular" : "Cliente"}>{f.titular || "—"}</Dado>
+          <Dado rotulo="E-mail">{f.email_cliente.trim() || "Sem envio por e-mail"}</Dado>
           <Dado rotulo="Autenticador">{f.autenticador}</Dado>
           <Dado rotulo="Fotos">{f.fotos.length}</Dado>
         </dl>
@@ -502,6 +645,7 @@ function Emitido({ cert, imagem, fotos, outro, solicitacao }: { cert: Certificad
   const pdf = useMemo(() => pdfDaImagem(imagem, { id: cert.id, marca: cert.marca, modelo: cert.modelo }), [imagem, cert]);
   const fotosB64 = useMemo(() => fotos.map((x) => semPrefixo(x.src)), [fotos]);
   const comecou = useRef(false);
+  const destino = (solicitacao?.email ?? cert.email_cliente ?? "").trim();
 
   const guardarImagem = useCallback(async () => {
     setGuardada("enviando");
@@ -514,17 +658,16 @@ function Emitido({ cert, imagem, fotos, outro, solicitacao }: { cert: Certificad
     try { await api.arquivarNoDrive(cert.id, bytesParaBase64(pdf), fotosB64); setDrive("ok"); } catch { setDrive("erro"); }
   }, [api, cert.id, pdf, fotosB64]);
 
-  // Vindo da fila: guarda, arquiva e envia o e-mail sozinho, uma vez.
+  // Com o e-mail do cliente informado: guarda, arquiva e envia o e-mail sozinho, uma vez.
   // O servidor não manda duas vezes, mesmo que a tela tente de novo.
   const entregar = useCallback(async (reenviar: boolean) => {
-    const para = (solicitacao?.email ?? cert.email_cliente ?? "").trim();
-    if (!para) return;
+    if (!destino) return;
     setEntrega("enviando"); setErroEntrega("");
     try {
-      const r = await api.enviarEmail(cert.id, para, bytesParaBase64(pdf), [], reenviar);
+      const r = await api.enviarEmail(cert.id, destino, bytesParaBase64(pdf), [], reenviar);
       setEnviado(r.para); setEntrega("ok");
     } catch (e) { setEntrega("erro"); setErroEntrega((e as Error).message); }
-  }, [api, cert.id, cert.email_cliente, pdf, solicitacao?.email]);
+  }, [api, cert.id, pdf, destino]);
 
   useEffect(() => {
     if (comecou.current) return;
@@ -532,11 +675,11 @@ function Emitido({ cert, imagem, fotos, outro, solicitacao }: { cert: Certificad
     void guardarImagem();
     void (async () => {
       await arquivar();
-      if (!solicitacao) return;
+      if (!destino) return;
       if (!(await api.gmailConfigurado().catch(() => false))) { setEntrega("desligado"); return; }
       await entregar(false);
     })();
-  }, [guardarImagem, arquivar, entregar, solicitacao, api]);
+  }, [guardarImagem, arquivar, entregar, destino, api]);
 
   return (
     <>
@@ -565,12 +708,12 @@ function Emitido({ cert, imagem, fotos, outro, solicitacao }: { cert: Certificad
             {drive && <li><Situacao estado={drive === "ok" ? "ok" : drive === "erro" ? "erro" : drive === "desligado" ? "neutro" : "andando"}
               texto={drive === "ok" ? "PDF e fotos guardados no Google Drive" : drive === "erro" ? "Não foi possível guardar no Google Drive" : drive === "desligado" ? "Google Drive ainda não ligado (Administração › Gmail e Drive)" : "Guardando no Google Drive…"} />
               {drive === "erro" && <Botao tamanho="pequeno" onClick={() => void arquivar()}>Tentar de novo</Botao>}</li>}
-            {solicitacao && entrega && <li><Situacao estado={entrega === "ok" ? "ok" : entrega === "erro" ? "erro" : entrega === "desligado" ? "neutro" : "andando"}
-              texto={entrega === "ok" ? `E-mail aceito pelo Gmail para ${enviado}. Solicitação entregue.` : entrega === "erro" ? `E-mail não enviado: ${erroEntrega}` : entrega === "desligado" ? "Envio por e-mail ainda não ligado (Administração › Gmail e Drive)" : `Enviando o e-mail para ${solicitacao.email}…`} />
+            {entrega && <li><Situacao estado={entrega === "ok" ? "ok" : entrega === "erro" ? "erro" : entrega === "desligado" ? "neutro" : "andando"}
+              texto={entrega === "ok" ? `E-mail aceito pelo Gmail para ${enviado}.${solicitacao ? " Solicitação entregue." : ""}` : entrega === "erro" ? `E-mail não enviado: ${erroEntrega}` : entrega === "desligado" ? "Envio por e-mail ainda não ligado (Administração › Gmail e Drive)" : `Enviando o e-mail para ${destino}…`} />
               {entrega === "erro" && <Botao tamanho="pequeno" variante="principal" icone="email" onClick={() => void entregar(false)}>Reenviar</Botao>}</li>}
-            {!solicitacao && enviado && <li><Situacao estado="ok" texto={`E-mail enviado para ${enviado}`} /></li>}
+            {!entrega && enviado && <li><Situacao estado="ok" texto={`E-mail enviado para ${enviado}`} /></li>}
           </ul>
-          {(!solicitacao || entrega === "ok" || entrega === "desligado") && <EnviarEmail cert={{ ...cert, enviado_em: enviado ? new Date().toISOString() : cert.enviado_em, enviado_para: enviado ?? cert.enviado_para }}
+          {(!destino || entrega === "ok" || entrega === "desligado") && <EnviarEmail cert={{ ...cert, enviado_em: enviado ? new Date().toISOString() : cert.enviado_em, enviado_para: enviado ?? cert.enviado_para }}
             gerarPdf={async () => bytesParaBase64(pdf)} fotos={drive === "ok" ? [] : fotosB64}
             aguarde={drive === "enviando" ? "Aguarde terminar de guardar no Google Drive." : undefined}
             aoEnviar={(para) => { setEnviado(para); avisar("E-mail enviado."); if (drive !== "ok") setDrive("ok"); }} />}

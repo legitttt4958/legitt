@@ -88,7 +88,7 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   console.log("\nSem chave, ninguém emite");
   await p.goto(BASE + "#/autenticacoes?novo=1");
   await p.getByText("A chave de assinatura ainda não foi guardada").waitFor();
-  conferir(await p.getByRole("button", { name: "Emitir certificado" }).last().isDisabled(), "botão de emitir travado e aviso para guardar a chave");
+  conferir(await p.getByRole("button", { name: "Gerar certificado" }).last().isDisabled(), "botão de emitir travado e aviso para guardar a chave");
 
   console.log("\nTrazer do aplicativo (backup completo)");
   const CHAVE = hex(globalThis.crypto.getRandomValues(new Uint8Array(32)));
@@ -158,13 +158,14 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   await p.locator('input[type="file"][accept="image/*"]').setInputFiles([{ name: "frente.jpg", mimeType: "image/jpeg", buffer: foto }, { name: "etiqueta.jpg", mimeType: "image/jpeg", buffer: foto }]);
   await p.getByText("2 de 6").waitFor();
   await p.getByLabel("Legenda da foto 2").fill("Etiqueta interna");
-  await p.getByLabel("Titular", { exact: true }).fill("Maria Cliente");
-  await p.getByLabel("E-mail do cliente (opcional)").fill("maria@cliente.teste");
+  await p.getByLabel("Nome do cliente").fill("Maria Cliente");
+  await p.getByLabel("E-mail para receber o certificado").fill("maria@cliente.teste");
   conferir(await p.getByLabel("Autenticador", { exact: true }).inputValue() === "Davi Lacerda", "autenticador já vem com o nome de quem entrou");
+  await p.getByRole("radio", { name: "Autêntico", exact: true }).click();
   await p.locator(".previa-cert img").waitFor();
   if (FOTOS) await p.screenshot({ path: `${FOTOS}/fase2-emissao.png`, fullPage: false });
   await acessibilidade(p, "emissão");
-  await p.getByRole("button", { name: "Emitir certificado" }).last().click();
+  await p.getByRole("button", { name: "Gerar certificado" }).last().click();
   await p.getByRole("dialog", { name: "Emitir este certificado?" }).waitFor();
   conferir(await p.locator(".previa-confirmar").isVisible(), "a confirmação mostra a prévia antes de emitir");
   await p.getByRole("button", { name: "Emitir agora" }).click();
@@ -237,12 +238,16 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   await p.goto(BASE + "#/autenticacoes?novo=1");
   await p.reload();
   await p.getByLabel("Marca", { exact: true }).fill("Nike");
+  await p.getByLabel("Nome do cliente").fill("João Cliente");
+  await p.getByLabel("E-mail para receber o certificado").fill("joao@cliente.teste");
   await p.getByRole("radio", { name: "Não autêntico" }).click();
   await p.getByRole("button", { name: "costura irregular" }).click();
-  await p.getByRole("button", { name: "Emitir certificado" }).last().click();
+  await p.getByRole("button", { name: "Gerar certificado" }).last().click();
   await p.getByRole("button", { name: "Emitir agora" }).click();
   await p.getByText("PDF e fotos guardados no Google Drive").waitFor({ timeout: 20000 });
   conferir(true, "PDF guardado no Drive logo depois de emitir");
+  await p.getByText("E-mail aceito pelo Gmail para joao@cliente.teste.").waitFor({ timeout: 20000 });
+  conferir(recebidos.filter((r) => r.acao === "enviar" && r.para === "joao@cliente.teste").length === 1, "o e-mail sai sozinho, uma vez só");
   conferir(await p.getByText("Não autêntico não leva código").isVisible(), "não autêntico não mostra código de validação");
   const neg = sql("select id from certificados where origem='portal' and veredito='inautentico'");
   conferir(sql(`select codigo is null and cifra is not null from certificados where id='${neg}'`) === "t", "não autêntico: sem código, com Cifra");

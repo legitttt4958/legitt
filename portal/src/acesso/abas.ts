@@ -34,5 +34,10 @@ export const RECURSOS = {
   novaSolicitacao: true, // fase 3
 } as const;
 
-/** Onde abre a "Nova solicitação": a loja pelo Início, a equipe pela Fila. */
-export const linkNova = (papel: Papel | null) => (papel === "loja" ? "#/dashboard?nova=" : "#/fila?nova=") + Date.now().toString(36);
+/** Quem autentica gera o certificado direto, sem passar pela fila. */
+export const emiteDireto = (papel: Papel | null) => papel === "admin" || papel === "autenticador";
+
+/** Botão principal: certificado direto para quem autentica; solicitação para o atendimento (Fila) e a loja (Início). */
+export const linkNova = (papel: Papel | null) =>
+  (emiteDireto(papel) ? "#/autenticacoes?novo=" : papel === "loja" ? "#/dashboard?nova=" : "#/fila?nova=") + Date.now().toString(36);
+export const nomeNova = (papel: Papel | null) => (emiteDireto(papel) ? "Novo certificado" : papel === "loja" ? "Enviar peça" : "Nova solicitação");

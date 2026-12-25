@@ -127,7 +127,6 @@ export function criarOperacaoDemo(ctx: Ctx) {
       const loja = ctx.papel() === "loja";
       if (!p.cliente_nome.trim()) throw new ErroPortal("Informe o nome do cliente.");
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.email.trim())) throw new ErroPortal("Informe um e-mail válido para receber o certificado.");
-      if (!loja && !p.instagram.trim()) throw new ErroPortal("Informe o @ do Instagram do cliente.");
       if (!p.marca.trim()) throw new ErroPortal("Informe a marca.");
       const lojaId = loja ? ctx.eu().loja_id : p.loja_id;
       const s: Solicitacao = {

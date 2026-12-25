@@ -1,4 +1,4 @@
-// Nova solicitação: cliente que chamou no direct do Instagram (equipe) ou peça
+// Nova solicitação: cliente cadastrado pelo atendimento ou peça
 // enviada pela loja parceira. As fotos são conferidas no aparelho antes de enviar.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePortal, useCarregar } from "../app/contexto";
@@ -11,7 +11,6 @@ import { fotosObrigatorias, linkDirect, mensagemPedindoFotos, prepararFoto, type
 import { CabecaPagina } from "./Abas";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const INSTA = /^@?[A-Za-z0-9._]{1,30}$/;
 const MAX_EXTRAS = 6;
 const real = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 0 });
 
@@ -44,7 +43,6 @@ function Formulario({ regras, loja }: { regras: Regras; loja: boolean }) {
   const lojas = useCarregar(() => (loja ? Promise.resolve([]) : api.clientes().then((l) => l.filter((c) => c.tipo === "loja"))), [api, loja]);
 
   const [nome, setNome] = useState("");
-  const [insta, setInsta] = useState("");
   const [email, setEmail] = useState("");
   const [servico, setServico] = useState<Servico>("certificado");
   const [marca, setMarca] = useState("");
@@ -94,8 +92,6 @@ function Formulario({ regras, loja }: { regras: Regras; loja: boolean }) {
   const problemas = [
     !nome.trim() && "Informe o nome do cliente.",
     !EMAIL.test(email.trim()) && "Informe um e-mail válido para o cliente receber o certificado.",
-    !loja && !insta.trim() && "Informe o @ do Instagram do cliente.",
-    insta.trim() && !INSTA.test(insta.trim()) && "Confira o @ do Instagram (só letras, números, ponto e traço baixo).",
     !marca.trim() && "Informe a marca.",
     servico === "certificado" && !categoria.trim() && "Informe a categoria.",
   ].filter(Boolean) as string[];
@@ -107,7 +103,7 @@ function Formulario({ regras, loja }: { regras: Regras; loja: boolean }) {
     setEnviando("Criando a solicitação…");
     try {
       const s = await api.criarSolicitacao({
-        cliente_nome: nome.trim(), instagram: insta.trim().replace(/^@+/, ""), email: email.trim(), marca: marca.trim(), modelo: modelo.trim(),
+        cliente_nome: nome.trim(), instagram: "", email: email.trim(), marca: marca.trim(), modelo: modelo.trim(),
         categoria: cat, servico, pagamento, observacoes: obs.trim(), loja_id: loja ? null : lojaId || null, pago: podeConfirmar && pago,
       });
       const fila: [string, Foto][] = [...obrigatorias.filter((r) => fotos[r]).map((r) => [r, fotos[r]] as [string, Foto]), ...extras.map((f) => ["", f] as [string, Foto])];
@@ -125,18 +121,16 @@ function Formulario({ regras, loja }: { regras: Regras; loja: boolean }) {
     } catch (e) { setErro((e as Error).message); } finally { setEnviando(null); }
   };
 
-  if (pronto) return <Criada {...pronto} loja={loja} nome={nome} insta={insta} />;
+  if (pronto) return <Criada {...pronto} loja={loja} nome={nome} />;
 
   return (
     <>
-      <CabecaPagina titulo="Nova solicitação" texto={loja ? "Envie a peça para a Legitt autenticar." : "Cliente que chamou no direct do Instagram."}
+      <CabecaPagina titulo="Nova solicitação" texto={loja ? "Envie a peça para a Legitt autenticar." : "Cadastre a peça para a fila de autenticação."}
         acoes={<a className="botao" href={voltar}><Icone nome="voltar" tamanho={18} />Voltar</a>} />
       <form className="coluna formulario-solicitacao" noValidate onSubmit={(e) => { e.preventDefault(); void criar(); }}>
         <Secao numero={1} titulo="Cliente">
           <div className="grade-2">
             <Campo rotulo="Nome do cliente" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" erro={tocado && !nome.trim() ? "Informe o nome." : null} />
-            <Campo rotulo={loja ? "@ do Instagram (opcional)" : "@ do Instagram"} value={insta} placeholder="@cliente" autoComplete="off" autoCapitalize="none"
-              onChange={(e) => setInsta(e.target.value.replace(/\s/g, ""))} erro={tocado && ((!loja && !insta.trim()) || (insta.trim() && !INSTA.test(insta.trim()))) ? "Confira o @." : null} />
             <Campo rotulo="E-mail para receber o certificado" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" value={email}
               onChange={(e) => setEmail(e.target.value)} erro={(tocado || email.includes("@")) && email.trim() && !EMAIL.test(email.trim()) ? "Este e-mail parece incompleto." : tocado && !email.trim() ? "Obrigatório." : null}
               ajuda="O certificado chega por este e-mail, pelo Gmail da Legitt." />
@@ -198,7 +192,7 @@ function Formulario({ regras, loja }: { regras: Regras; loja: boolean }) {
                 {ruins.length ? `${ruins.length} foto(s) não passaram na conferência. ` : ""}
                 Faltam {faltam.length}: {faltam.join(", ")}. A solicitação pode ser criada assim mesmo: ela entra na fila quando as fotos chegarem.
               </Faixa>
-              {!loja && <MensagemPronta texto={mensagem} instagram={insta.trim() || null} />}
+              {!loja && <MensagemPronta texto={mensagem} instagram={null} />}
             </div>
           ) : <Faixa tom="ok">Fotos obrigatórias completas e conferidas.</Faixa>}
         </Secao>
@@ -287,7 +281,7 @@ export function MensagemPronta({ texto, instagram, titulo = "Mensagem pronta par
   );
 }
 
-function Criada({ s, falhas, faltando, loja, nome, insta }: { s: Solicitacao; falhas: string[]; faltando: string[]; loja: boolean; nome: string; insta: string }) {
+function Criada({ s, falhas, faltando, loja, nome }: { s: Solicitacao; falhas: string[]; faltando: string[]; loja: boolean; nome: string }) {
   const abrir = loja ? link("dashboard", { solicitacao: s.id }) : link("fila", { id: s.id });
   const nova = loja ? link("dashboard", { nova: String(Date.now()) }) : link("fila", { nova: String(Date.now()) });
   return (
@@ -299,7 +293,7 @@ function Criada({ s, falhas, faltando, loja, nome, insta }: { s: Solicitacao; fa
             ? <Faixa tom="ok">Fotos completas e pagamento confirmado: entrou na fila. O prazo de 30 minutos começou.</Faixa>
             : <Faixa tom="atencao">Ainda não entrou na fila. Falta: {[faltando.length ? `fotos (${faltando.join(", ")})` : "", !s.pago_em ? "confirmar o pagamento" : ""].filter(Boolean).join(" e ")}.</Faixa>}
           {falhas.length > 0 && <Faixa tom="erro">Não foi possível enviar: {falhas.join(", ")}. Abra a solicitação e envie de novo.</Faixa>}
-          {!loja && faltando.length > 0 && <MensagemPronta texto={mensagemPedindoFotos(nome, faltando)} instagram={insta.trim() || null} />}
+          {!loja && faltando.length > 0 && <MensagemPronta texto={mensagemPedindoFotos(nome, faltando)} instagram={null} />}
           <div className="linha">
             <a className="botao botao--principal" href={abrir}>Abrir solicitação</a>
             <a className="botao" href={nova}><Icone nome="nova" tamanho={18} />Outra solicitação</a>

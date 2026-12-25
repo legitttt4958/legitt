@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Logo } from "../marca/Logo";
 import { Icone } from "../ui/Icone";
 import { Botao, Etiqueta, Janela, iniciais, useTorrada } from "../ui/componentes";
-import { ABAS, NA_BARRA, RECURSOS, abasDe, linkNova, type IdAba } from "../acesso/abas";
+import { ABAS, NA_BARRA, RECURSOS, abasDe, linkNova, nomeNova, type IdAba } from "../acesso/abas";
 import { NOME_PAPEL, type Aviso, type Papel, type ResultadoBusca } from "../dados/tipos";
 import { usePortal, useOnline } from "./contexto";
 import { link } from "./rota";
@@ -237,7 +237,7 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
           </button>
           <div className="topo__acoes" style={{ marginLeft: "auto" }}>
             <Botao className="so-celular" variante="fantasma" soIcone icone="busca" aria-label="Buscar" onClick={() => setBusca(true)} />
-            {RECURSOS.novaSolicitacao && <Botao className="so-computador" variante="principal" icone="nova" onClick={() => { window.location.hash = linkNova(perfil.papel).slice(1); }}>{perfil.papel === "loja" ? "Enviar peça" : "Nova solicitação"}</Botao>}
+            {RECURSOS.novaSolicitacao && <Botao className="so-computador" variante="principal" icone="nova" onClick={() => { window.location.hash = linkNova(perfil.papel).slice(1); }}>{nomeNova(perfil.papel)}</Botao>}
             <Avisos />
             <span className="so-computador"><MenuPerfil /></span>
           </div>
@@ -274,7 +274,7 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
             </li>
           ))}
           {RECURSOS.novaSolicitacao && (
-            <li><button className="barra-nova" aria-label={perfil.papel === "loja" ? "Enviar peça" : "Nova solicitação"} onClick={() => { window.location.hash = linkNova(perfil.papel).slice(1); }}><Icone nome="nova" tamanho={24} /></button></li>
+            <li><button className="barra-nova" aria-label={nomeNova(perfil.papel)} onClick={() => { window.location.hash = linkNova(perfil.papel).slice(1); }}><Icone nome="nova" tamanho={24} /></button></li>
           )}
           {naBarra.slice(2).map((a) => (
             <li key={a.id}>

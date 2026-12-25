@@ -65,9 +65,11 @@ beforeAll(async () => {
 }, 240_000);
 
 describe("entrada", () => {
-  it("equipe precisa de nome, @ e e-mail válido; o preço vem da tabela", async () => {
+  it("equipe precisa de nome e e-mail válido, sem @; o preço vem da tabela", async () => {
     const semArroba = await atend.cli.rpc("criar_solicitacao", { p: { cliente_nome: "X", email: "x@y.com", marca: "Nike" } });
-    expect(semArroba.error?.message).toMatch(/@ do Instagram/);
+    expect(semArroba.error).toBeNull();
+    const repetido = await atend.cli.rpc("criar_solicitacao", { p: { cliente_nome: "X", email: "X@y.com", marca: "Dior" } });
+    expect(repetido.data.cliente_id).toBe(semArroba.data.cliente_id);
     const emailRuim = await atend.cli.rpc("criar_solicitacao", { p: { cliente_nome: "X", instagram: "x", email: "x@y", marca: "Nike" } });
     expect(emailRuim.error?.message).toMatch(/e-mail válido/);
     const s = await nova(atend);
