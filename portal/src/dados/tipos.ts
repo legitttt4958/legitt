@@ -23,6 +23,7 @@ export type Cliente = {
   nome: string;
   instagram: string | null;
   email: string | null;
+  observacoes?: string | null;
   criado_em: string;
 };
 
@@ -163,6 +164,10 @@ export type Certificado = {
   enviado_para: string | null;
   drive_url: string | null;
   emitido_por: string | null;
+  /** Cadastro no CRM. Ausente enquanto o banco não recebe a atualização. */
+  cliente_id?: string | null;
+  /** Valor cobrado; vazio = estimado pela tabela. */
+  valor?: number | null;
   criado_em: string;
 };
 

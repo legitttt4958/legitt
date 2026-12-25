@@ -35,6 +35,7 @@ async function montar(id: string, p: Partial<PedidoCertificado> & { veredito: Ve
 }
 
 export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: () => boolean, ehAdmin: () => boolean,
+  clienteDe: (nome: string, email: string | null) => string | null,
   ganchos: { emitida?: (sol: string, cert: string) => void; entregue?: (cert: string, para: string) => void } = {}) {
   const lista: Certificado[] = [];
   const imagens = new Map<string, string>();
@@ -47,6 +48,7 @@ export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: (
       await montar("LGT-2026-DEMO03", { veredito: "inautentico", marca: "Marca Exemplo", categoria: "Camiseta", titular: "Cliente Exemplo Três", autenticador: "Autenticador Exemplo", pontos: ["costura irregular", "etiqueta divergente"] }),
     );
   })();
+  void pronto.then(() => { for (const c of lista) { c.cliente_id = clienteDe(c.titular, c.email_cliente); c.valor = null; } });
   const visiveis = () => {
     const loja = lojaDe();
     return loja ? lista.filter((c) => c.loja_id === loja) : lista;
@@ -60,6 +62,9 @@ export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: (
       return visiveis().filter((c) => (!filtro?.veredito || c.veredito === filtro.veredito)
         && (t.length < 2 || [c.id, c.marca, c.modelo, c.titular, c.codigo ?? "", c.autenticador].join(" ").toLowerCase().includes(t)));
     },
+    async historico() { await pronto; return visiveis().map((c) => ({ ...c })); },
+    async definirValor(id: string, valor: number) { await espera(); lista.find((c) => c.id === id)!.valor = valor; },
+    trocarCliente(de: string, para: string) { for (const c of lista) if (c.cliente_id === de) c.cliente_id = para; },
     async certificado(id: string) { await pronto; return visiveis().find((c) => c.id === id) ?? null; },
     async imagemCertificado(id: string) {
       await pronto;
@@ -75,6 +80,8 @@ export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: (
       if (!p.marca.trim()) throw new ErroPortal("Informe a marca.");
       if (!p.autenticador.trim()) throw new ErroPortal("Informe o autenticador.");
       const c = await montar(novoId(), p);
+      c.cliente_id = clienteDe(c.titular, c.email_cliente);
+      c.valor = c.categoria === "Perfume" ? 20 : 16;
       if (p.solicitacao_id) ganchos.emitida?.(p.solicitacao_id, c.id);
       lista.unshift(c);
       return c;

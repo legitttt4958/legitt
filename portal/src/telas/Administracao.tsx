@@ -205,6 +205,8 @@ function descrever(r: Registro): string {
     case "chave.trocar": return "Trocou a chave de assinatura";
     case "gmail.configurar": return "Ligou o envio pelo Gmail e Drive";
     case "gmail.testar": return "Mandou um e-mail de teste";
+    case "financeiro.valor": return "Corrigiu o valor de um certificado";
+    case "clientes.juntar": return "Juntou dois cadastros de cliente";
     case "regras.mensagem_entrega": return "Mudou a mensagem do e-mail de entrega";
     case "solicitacao.prioridade": return `Mudou a prioridade da solicitação ${r.alvo ?? ""}`;
     case "solicitacao.pagamento": return `Confirmou o pagamento da solicitação ${r.alvo ?? ""}`;

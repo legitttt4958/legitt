@@ -11,7 +11,8 @@ import { useRota, type Rota } from "./rota";
 import {
   TelaDefinirSenha, TelaEntrar, TelaNaoConfigurado, TelaSemFuncao,
 } from "../telas/Entrada";
-import { Crm, Dashboard, Desempenho, Financeiro, PainelOperacional, SiteVerificacao } from "../telas/Abas";
+import { Dashboard, PainelOperacional, SiteVerificacao } from "../telas/Abas";
+import { Crm, Desempenho, Financeiro } from "../telas/Gestao";
 import { Fila } from "../telas/Operacao";
 import { Autenticacoes } from "../telas/Autenticacoes";
 import { Administracao } from "../telas/Administracao";
@@ -22,7 +23,7 @@ function Aba({ id, rota }: { id: IdAba; rota: Rota }) {
     case "fila": return <Fila rota={rota} />;
     case "painel": return <PainelOperacional />;
     case "autenticacoes": return <Autenticacoes rota={rota} />;
-    case "crm": return <Crm rota={rota} />;
+    case "crm": return <Crm key={rota.params.get("id")} rota={rota} />;
     case "site": return <SiteVerificacao />;
     case "desempenho": return <Desempenho />;
     case "financeiro": return <Financeiro />;

@@ -46,6 +46,13 @@ export function criarBackendDemo(): Backend {
     () => (papelAtual === "loja" ? eu().loja_id : null),
     () => papelAtual === "admin" || papelAtual === "autenticador",
     () => papelAtual === "admin",
+    (nome, email) => {
+      if (!nome.trim()) return null;
+      const n = nome.trim().toLowerCase();
+      let c = clientes.find((x) => (email && x.email === email) || x.nome.toLowerCase() === n);
+      if (!c) { c = { id: id(), tipo: "cliente", nome: nome.trim(), instagram: null, email, criado_em: agora() }; clientes.push(c); }
+      return c.id;
+    },
     { emitida: (sol, cert) => op.marcarEmitida(sol, cert), entregue: (cert, para) => op.marcarEntregue(cert, para) },
   );
   const { marcarEmitida: _e, marcarEntregue: _n, regrasDemo: _r, resumoDemo, ...operacao } = op;
@@ -71,6 +78,11 @@ export function criarBackendDemo(): Backend {
       return r;
     },
     async clientes() { await espera(); return papelAtual === "loja" ? clientes.filter((c) => c.id === eu().loja_id) : [...clientes]; },
+    async salvarCliente(i, d) { await espera(); Object.assign(clientes.find((c) => c.id === i)!, d); },
+    async juntarClientes(de, para) {
+      await espera(); certs.trocarCliente(de, para);
+      clientes.splice(clientes.findIndex((c) => c.id === de), 1);
+    },
     async equipe() { await espera(); return papelAtual === "admin" ? [...pessoas] : pessoas.filter((p) => p.papel !== "loja"); },
     async avisos() { return [...avisos]; },
     async marcarAvisosLidos(ids) { for (const a of avisos) if (ids.includes(a.id)) a.lido_em = agora(); },

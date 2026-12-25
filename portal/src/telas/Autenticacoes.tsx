@@ -10,7 +10,7 @@ import { Icone } from "../ui/Icone";
 import type { Certificado, PedidoCertificado, Solicitacao, Veredito } from "../dados/tipos";
 import {
   CATEGORIAS, CONSERVACAO, IRREGULARIDADES, METODOS, MODELOS, PONTOS, PRESETS, RESPONSAVEIS,
-  addMeses, baixar, comprimirImagem, fmtData, hoje, type FotoCert,
+  baixar, comprimirImagem, fmtData, hoje, type FotoCert,
 } from "../certificado/desenho";
 import {
   bytesParaBase64, imagemEmAlta, imagemGuardadaComoDataUrl, imagemParaGuardar, paraDesenho, pdfDaImagem, semPrefixo,
@@ -197,7 +197,7 @@ function EnviarEmail({ cert, gerarPdf, fotos, aoEnviar, aguarde }: {
 // ============================================================================
 // Emissão
 // ============================================================================
-type Formulario = Omit<PedidoCertificado, "legendas"> & { fotos: FotoCert[]; permanente: boolean };
+type Formulario = Omit<PedidoCertificado, "legendas"> & { fotos: FotoCert[] };
 
 const RASCUNHO = "legitt-portal:rascunho-certificado";
 
@@ -205,7 +205,7 @@ function formVazio(autenticador: string): Formulario {
   return {
     marca: "", modelo: "", categoria: "", materiais: "", condicao: "", titular: "", metodo: METODOS[0], pontos: [],
     observacoes: "", autenticador, colaborador: "", veredito: "autentico", anterior: "", emissao: hoje(),
-    validade: addMeses(hoje(), 6), permanente: false, marcaDagua: true, loja_id: null, email_cliente: "", fotos: [],
+    validade: "", marcaDagua: true, loja_id: null, email_cliente: "", fotos: [],
   };
 }
 
@@ -248,6 +248,7 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
   const [lendoFotos, setLendoFotos] = useState(false);
   const cache = useRef(new Map<string, unknown>());
   const lojas = useCarregar(() => api.clientes().then((l) => l.filter((c) => c.tipo === "loja")), [api]);
+  const usados = useCarregar(() => (origem ? Promise.resolve([] as Certificado[]) : api.historico()), [api, origem]);
   const chave = useCarregar(() => (perfil.papel === "admin" ? api.chaveGuardada() : Promise.resolve(true)), [api, perfil.papel]);
 
   const mudar = <K extends keyof Formulario>(k: K, v: Formulario[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -284,6 +285,31 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
   const escolherModelo = (modelo: string) => {
     const [, categoria, materiais] = doModelo(modelo);
     setF((x) => ({ ...x, modelo, ...(perfume ? {} : { categoria: categoria || x.categoria, materiais: materiais || x.materiais }) }));
+  };
+
+  // Opções prontas: o que mais sai nos certificados do painel vem primeiro
+  const contar = (campo: "marca" | "modelo" | "categoria", marca?: string) => {
+    const n = new Map<string, number>();
+    for (const c of usados.dados ?? []) {
+      if ((c.categoria === "Perfume") !== perfume || !c[campo] || (marca && !igual(c.marca, marca))) continue;
+      n.set(c[campo], (n.get(c[campo]) ?? 0) + 1);
+    }
+    return [...n].sort((a, b) => b[1] - a[1]).map(([v]) => v);
+  };
+  const juntas = (...l: string[][]) => l.flat().filter((v, i, t) => t.findIndex((x) => igual(x, v)) === i);
+  const buscar = (l: string[], t: string) => (!t.trim() || l.some((x) => igual(x, t)) ? l : l.filter((x) => simples(x).includes(simples(t))));
+  const marcas = buscar(juntas(contar("marca"), Object.keys(PRESETS)), f.marca);
+  const doCatalogo = perfume ? [] : (PRESETS[f.marca]?.modelos ?? []).map((m) => m.split("|")[0]);
+  const daMarca = f.marca.trim() ? juntas(contar("modelo", f.marca), doCatalogo) : [];
+  const modelos = buscar(daMarca.length || perfume ? daMarca : MODELOS, f.modelo);
+  const categorias = buscar(juntas(contar("categoria").filter((c) => CATEGORIAS.includes(c)), CATEGORIAS), f.categoria);
+  const tocarMarca = (marca: string) => {
+    if (igual(marca, f.marca)) return;
+    // troca de marca: sai o modelo e o material que vieram da marca anterior
+    const antes = PRESETS[f.marca];
+    const [conhecido, , material] = doModelo(f.modelo);
+    setF((x) => ({ ...x, modelo: conhecido ? "" : x.modelo, materiais: [antes?.materiais, material].includes(x.materiais) ? "" : x.materiais }));
+    escolherMarca(marca);
   };
 
   const escolherMarca = (marca: string) => {
@@ -328,7 +354,6 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
     !f.marca.trim() && "Informe a marca.",
     !f.autenticador.trim() && "Escolha o autenticador.",
     emailRuim && "Confira o e-mail do cliente.",
-    !f.permanente && !f.validade && "Informe a validade ou marque como permanente.",
   ].filter(Boolean) as string[];
 
   const emitir = async () => {
@@ -339,7 +364,7 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
         marca: f.marca.trim(), modelo: f.modelo.trim(), categoria: f.categoria.trim(), materiais: f.materiais.trim(),
         condicao: f.condicao, titular: f.titular.trim(), metodo: f.metodo, pontos: f.pontos, observacoes: f.observacoes.trim(),
         autenticador: f.autenticador, colaborador: f.colaborador, veredito: f.veredito, anterior: f.anterior.trim(),
-        emissao: f.emissao, validade: f.permanente ? "" : f.validade, marcaDagua: f.marcaDagua,
+        emissao: f.emissao, validade: "", marcaDagua: f.marcaDagua,
         legendas: f.fotos.map((x) => x.legenda ?? ""), loja_id: f.loja_id, email_cliente: f.email_cliente.trim(),
         ...(origem ? { solicitacao_id: origem.sol.id } : {}),
       };
@@ -396,16 +421,19 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
                 </button>
               ))}
             </div>
-            <div className="grade-2">
-            <Campo rotulo="Marca" list="lista-marcas" value={f.marca} onChange={(e) => escolherMarca(e.target.value)} placeholder="Buscar ou digitar a marca" autoComplete="off" />
-            <datalist id="lista-marcas">{Object.keys(PRESETS).sort((a, b) => a.localeCompare(b, "pt-BR")).map((m) => <option key={m} value={m} />)}</datalist>
-              <Campo rotulo="Modelo" list="lista-modelos" value={f.modelo} onChange={(e) => escolherModelo(e.target.value)} autoComplete="off" />
-              <datalist id="lista-modelos">{[...(PRESETS[f.marca]?.modelos ?? []).map((m) => m.split("|")[0]), ...MODELOS].map((m) => <option key={m} value={m} />)}</datalist>
-              {!perfume && <>
-              <Campo rotulo="Categoria" list="lista-categorias" value={f.categoria} onChange={(e) => mudar("categoria", e.target.value)} autoComplete="off" />
-              <datalist id="lista-categorias">{CATEGORIAS.map((m) => <option key={m} value={m} />)}</datalist>
-              </>}
+            <div className="coluna" style={{ gap: 8 }}>
+              <Campo rotulo="Marca" value={f.marca} onChange={(e) => escolherMarca(e.target.value)} placeholder="Buscar ou digitar a marca" autoComplete="off" />
+              <Opcoes rotulo="Marcas" lista={marcas} ativo={f.marca} limite={10} escolher={tocarMarca} />
             </div>
+            <div className="coluna" style={{ gap: 8 }}>
+              <Campo rotulo="Modelo" value={f.modelo} onChange={(e) => escolherModelo(e.target.value)} autoComplete="off" />
+              <Opcoes key={f.marca} rotulo="Modelos" lista={modelos} ativo={f.modelo} limite={12} escolher={escolherModelo} />
+            </div>
+            {!perfume && <div className="coluna" style={{ gap: 8 }}>
+              <Campo rotulo="Categoria" value={f.categoria} onChange={(e) => mudar("categoria", e.target.value)} autoComplete="off" />
+              <Opcoes rotulo="Categorias" lista={categorias} ativo={f.categoria} limite={10} escolher={(c) => mudar("categoria", c)} />
+            </div>}
+            <Campo rotulo="Materiais" value={f.materiais} onChange={(e) => mudar("materiais", e.target.value)} autoComplete="off" />
           </Secao>
 
           <Secao numero={3} titulo="Fotos" detalhe={`${f.fotos.length} de ${MAX_FOTOS}`}>
@@ -436,32 +464,33 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
                 <button key={v} type="button" role="radio" aria-checked={escolhido && f.veredito === v} className={`chip chip--parecer chip--${v}`} onClick={() => trocarParecer(v)}>{NOME_VEREDITO[v]}</button>
               ))}
             </div>
+            <Selecao rotulo="Método" value={f.metodo} onChange={(e) => mudar("metodo", e.target.value)}>
+              {METODOS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </Selecao>
             <div className="campo">
               <span className="campo__rotulo" id="rotulo-pontos">{f.veredito === "inautentico" ? "Irregularidades encontradas" : "Pontos verificados"}</span>
               <div className="chips" role="group" aria-labelledby="rotulo-pontos">
                 {lista.map((p) => <button key={p} type="button" className="chip" aria-pressed={f.pontos.includes(p)} onClick={() => alternarPonto(p)}>{p}</button>)}
               </div>
             </div>
-            {!nomePadrao && <div className="grade-2">{campoAutenticador}</div>}
+            <div className="grade-2">
+              {!nomePadrao && campoAutenticador}
+              <Selecao rotulo="Colaborador (opcional)" value={f.colaborador} onChange={(e) => mudar("colaborador", e.target.value)}>
+                <option value="">Nenhum</option>
+                {RESPONSAVEIS.filter((n) => n !== f.autenticador).map((n) => <option key={n} value={n}>{n}</option>)}
+              </Selecao>
+            </div>
           </Secao>
 
           <details className="cartao mais-opcoes">
             <summary>Mais opções <span className="pequeno secundario">já preenchidas; abra só se precisar mudar</span></summary>
             <div className="coluna">
-            <Selecao rotulo="Método" value={f.metodo} onChange={(e) => mudar("metodo", e.target.value)}>
-              {METODOS.map((m) => <option key={m} value={m}>{m}</option>)}
-            </Selecao>
               <div className="grade-2">
-              <Campo rotulo="Materiais" value={f.materiais} onChange={(e) => mudar("materiais", e.target.value)} />
               <Selecao rotulo="Conservação" value={f.condicao} onChange={(e) => mudar("condicao", e.target.value)}>
                 <option value="">Não informar</option>
                 {CONSERVACAO.map((c) => <option key={c} value={c}>{c}</option>)}
               </Selecao>
               {nomePadrao && campoAutenticador}
-              <Selecao rotulo="Colaborador (opcional)" value={f.colaborador} onChange={(e) => mudar("colaborador", e.target.value)}>
-                <option value="">Nenhum</option>
-                {RESPONSAVEIS.filter((n) => n !== f.autenticador).map((n) => <option key={n} value={n}>{n}</option>)}
-              </Selecao>
               <Selecao rotulo="Loja parceira (opcional)" value={f.loja_id ?? ""} onChange={(e) => mudar("loja_id", e.target.value || null)} ajuda="A loja passa a ver este certificado no portal.">
                 <option value="">Nenhuma</option>
                 {(lojas.dados ?? []).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
@@ -474,12 +503,8 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
             </div>
             <div className="grade-2">
               <Campo rotulo="Emissão" type="date" value={f.emissao} onChange={(e) => mudar("emissao", e.target.value)} />
-              <Campo rotulo="Validade" type="date" value={f.permanente ? "" : f.validade} disabled={f.permanente} onChange={(e) => mudar("validade", e.target.value)} />
             </div>
-            <label className="linha" style={{ minHeight: 44, cursor: "pointer" }}>
-              <input type="checkbox" checked={f.permanente} onChange={(e) => mudar("permanente", e.target.checked)} style={{ width: 20, height: 20, accentColor: "#F5F5F2" }} />
-              <span>Validade permanente</span>
-            </label>
+            <p className="pequeno secundario">Validade: permanente.</p>
             <label className="linha" style={{ minHeight: 44, cursor: "pointer" }}>
               <input type="checkbox" checked={f.marcaDagua} onChange={(e) => mudar("marcaDagua", e.target.checked)} style={{ width: 20, height: 20, accentColor: "#F5F5F2" }} />
               <span>Marca d'água legitt nas fotos</span>
@@ -570,12 +595,8 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
           <Secao numero={5} titulo="Datas">
             <div className="grade-2">
               <Campo rotulo="Emissão" type="date" value={f.emissao} onChange={(e) => mudar("emissao", e.target.value)} />
-              <Campo rotulo="Validade" type="date" value={f.permanente ? "" : f.validade} disabled={f.permanente} onChange={(e) => mudar("validade", e.target.value)} />
             </div>
-            <label className="linha" style={{ minHeight: 44, cursor: "pointer" }}>
-              <input type="checkbox" checked={f.permanente} onChange={(e) => mudar("permanente", e.target.checked)} style={{ width: 20, height: 20, accentColor: "#F5F5F2" }} />
-              <span>Validade permanente</span>
-            </label>
+            <p className="pequeno secundario">Validade: permanente.</p>
           </Secao>
 
           </>}
@@ -612,12 +633,30 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
   );
 }
 
+const simples = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const igual = (a: string, b: string) => simples(a) === simples(b);
+
+/** Opções prontas para tocar. Mostra as primeiras e um botão para ver todas. */
+function Opcoes({ rotulo, lista, ativo, limite, escolher }: { rotulo: string; lista: string[]; ativo: string; limite: number; escolher: (v: string) => void }) {
+  const [todas, setTodas] = useState(false);
+  const curta = !todas && lista.length > limite + 2;
+  if (!lista.length) return null;
+  const vistas = curta ? lista.slice(0, limite) : lista;
+  const fora = curta ? lista.filter((v) => igual(v, ativo) && !vistas.includes(v)) : [];
+  return (
+    <div className="chips" role="group" aria-label={rotulo}>
+      {[...fora, ...vistas].map((v) => <button key={v} type="button" className="chip" aria-pressed={igual(v, ativo)} onClick={() => escolher(v)}>{v}</button>)}
+      {lista.length > limite + 2 && <button type="button" className="chip chip--ver" onClick={() => setTodas((x) => !x)}>{todas ? "Mostrar menos" : `Ver todas (${lista.length})`}</button>}
+    </div>
+  );
+}
+
 function desenhoDoForm(f: Formulario) {
   return {
     marca: f.marca, modelo: f.modelo, categoria: f.categoria, materiais: f.materiais, condicao: f.condicao,
     titular: f.titular, metodo: f.metodo, pontos: f.pontos, observacoes: f.observacoes, autenticador: f.autenticador,
     colaborador: f.colaborador, veredito: f.veredito, anterior: f.anterior, emissao: f.emissao,
-    validade: f.permanente ? "" : f.validade, marcaDagua: f.marcaDagua, fotos: f.fotos, link: "", versao: 2,
+    validade: "", marcaDagua: f.marcaDagua, fotos: f.fotos, link: "", versao: 2,
   };
 }
 

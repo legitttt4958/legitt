@@ -42,6 +42,12 @@ export interface Backend {
   aoMudarOperacao(cb: () => void): () => void;
   mudarMensagemEntrega(assunto: string, mensagem: string): Promise<void>;
   clientes(): Promise<Cliente[]>;
+  salvarCliente(id: string, d: Pick<Cliente, "nome" | "email" | "instagram"> & { observacoes: string | null }): Promise<void>;
+  /** Passa tudo de um cadastro para outro e apaga o primeiro. */
+  juntarClientes(de: string, para: string): Promise<void>;
+  /** Todos os certificados, do mais novo para o mais antigo (CRM, Desempenho e Financeiro). */
+  historico(): Promise<Certificado[]>;
+  definirValor(cert: string, valor: number): Promise<void>;
   equipe(): Promise<Perfil[]>;
   avisos(): Promise<Aviso[]>;
   marcarAvisosLidos(ids: string[]): Promise<void>;

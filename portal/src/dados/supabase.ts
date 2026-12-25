@@ -44,6 +44,7 @@ function traduzir(e: unknown): Error {
   // Mensagens que o próprio banco escreve em português (funções do portal)
   if (["22023", "55000", "P0001"].includes(cod) || (cod === "42501" && /^Só /.test(m))) return new ErroPortal(m);
   if (/não pode ser (alterado|apagado)/.test(m)) return new ErroPortal(m);
+  if (/clientes_instagram_unico/.test(m)) return new ErroPortal("Já existe um cadastro com esse @. Junte os dois cadastros.");
   if (/already exists|Duplicate/i.test(m)) return new ErroPortal("A imagem deste certificado já foi guardada.");
   if (/row-level security|Unauthorized|403/i.test(m)) return new ErroPortal("Sem permissão para isso.");
   return new ErroPortal("Algo deu errado. Tente de novo em instantes.");
@@ -53,6 +54,16 @@ async function chamar<T>(p: PromiseLike<{ data: T | null; error: unknown }>): Pr
   const { data, error } = await p;
   if (error) throw traduzir(error);
   return data as T;
+}
+
+/** O banco devolve no máximo 1000 linhas por vez: busca em partes até o fim. */
+async function todas<T>(parte: (de: number, ate: number) => PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
+  const r: T[] = [];
+  for (;;) {
+    const l = (await chamar<T[]>(parte(r.length, r.length + 999) as never)) ?? [];
+    r.push(...l);
+    if (l.length < 1000) return r;
+  }
 }
 
 const limparTermo = (t: string) => t.replace(/[,()*%\\:"']/g, " ").trim().slice(0, 60);
@@ -243,8 +254,17 @@ export function criarBackendSupabase(): Backend {
     },
 
     async clientes() {
-      return (await chamar<Cliente[]>(sb.from("clientes").select("id,tipo,nome,instagram,email,criado_em").order("nome").limit(500))) ?? [];
+      return todas<Cliente>((a, b) => sb.from("clientes").select("id,tipo,nome,instagram,email,observacoes,criado_em").order("nome").order("id").range(a, b));
     },
+    async salvarCliente(id, d) {
+      const r = await chamar<{ id: string }[]>(sb.from("clientes").update(d).eq("id", id).select("id"));
+      if (!r?.length) throw new ErroPortal("Sem permissão para isso.");
+    },
+    async juntarClientes(de, para) { await chamar(sb.rpc("juntar_clientes", { p_de: de, p_para: para })); },
+    async historico() {
+      return todas<Certificado>((a, b) => sb.from("certificados").select("*").order("emissao", { ascending: false }).order("id").range(a, b));
+    },
+    async definirValor(cert, valor) { await chamar(sb.rpc("definir_valor", { p_cert: cert, p_valor: valor })); },
 
     async equipe() {
       return (await chamar<Perfil[]>(sb.from("perfis").select("*").order("nome"))) ?? [];
