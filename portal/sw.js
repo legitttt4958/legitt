@@ -25,7 +25,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const resp = await fetch(req);
+      const resp = await (req.mode === 'navigate' ? fetch(req.url, { cache: 'no-cache' }) : fetch(req));
       if (resp.ok && resp.type === 'basic') cache.put(req.mode === 'navigate' ? './index.html' : req, resp.clone());
       return resp;
     } catch {
