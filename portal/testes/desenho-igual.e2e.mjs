@@ -1,4 +1,5 @@
-// O portal desenha o certificado exatamente como o aplicativo atual?
+// Os certificados trazidos do aplicativo antigo saem exatamente como lá?
+// (Fora o QR: o do aplicativo antigo tinha um defeito de leitura, corrigido aqui.)
 // Desenha os mesmos certificados nos dois, no mesmo navegador, e compara a imagem.
 // Uso: APP=http://127.0.0.1:8765/ PORTAL=http://127.0.0.1:5173/legitt/portal/ node testes/desenho-igual.e2e.mjs
 import { chromium } from "playwright";
@@ -23,7 +24,7 @@ const casos = [
     pontos: ["costura irregular", "etiqueta divergente"], observacoes: "", autenticador: "João Vitor Morais", veredito: "inautentico",
     emissao: "2026-12-24", validade: "", marcaDagua: true, link: "", versao: 2, sig: "c3".repeat(32), cifra: "d4".repeat(32), comFotos: true },
   { id: "LGT-2025-ANTIGO", marca: "Osklen", categoria: "Camiseta", titular: "Cliente Antigo", autenticador: "Davi Lacerda", veredito: "autentico",
-    emissao: "2025-03-01", validade: "2025-09-01", versao: 1, sig: "e5".repeat(32), link: "https://exemplo.invalid/v/LGT-2025-ANTIGO", comFotos: false },
+    emissao: "2025-03-01", validade: "2025-09-01", versao: 1, sig: "e5".repeat(32), link: "", comFotos: false },
 ];
 
 async function desenhar(url, comoPortal) {

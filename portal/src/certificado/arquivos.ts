@@ -7,7 +7,7 @@ export function paraDesenho(c: Certificado, fotos: FotoCert[] = []): CertDesenho
   return { ...(c.dados as Record<string, unknown>), id: c.id, versao: c.versao, veredito: c.veredito, sig: c.sig, cifra: c.cifra, fotos };
 }
 
-/** Imagem em alta (2160 × 2700), igual à do aplicativo atual. */
+/** Imagem com o desenho do aplicativo antigo, para os certificados trazidos dele. */
 export function imagemEmAlta(d: CertDesenho, cache: Map<string, unknown> = new Map()): Promise<string> {
   return gerarImagem(d, cache);
 }
@@ -27,15 +27,15 @@ export function pdfDaImagem(imagem: string, d: { id: string; marca?: unknown; mo
   });
 }
 
-/** Versão de 1080 × 1350 guardada no Supabase para consulta. */
+/** Versão de 1080 de largura guardada no Supabase para consulta. */
 export async function imagemParaGuardar(imagem: string): Promise<Blob> {
   const img = await carregar(imagem);
   const cv = document.createElement("canvas");
   cv.width = IMG_W;
-  cv.height = IMG_H;
+  cv.height = Math.round((IMG_W * img.naturalHeight) / img.naturalWidth);
   const ctx = cv.getContext("2d")!;
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, 0, 0, IMG_W, IMG_H);
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
   return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("imagem"))), "image/jpeg", 0.86));
 }
 

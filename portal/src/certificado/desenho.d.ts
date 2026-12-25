@@ -30,3 +30,16 @@ export function msgCifra(id: string): string;
 export function desenharCertificado(ctx: CanvasRenderingContext2D, c: CertDesenho, imgs: (HTMLImageElement | null)[], W: number, H: number): void;
 export function gerarImagem(c: CertDesenho, cache: Map<string, unknown>): Promise<string>;
 export function dimensoesJpeg(b: Uint8Array): { w: number; h: number } | null;
+// peças usadas pelo desenho novo (modelo.ts)
+type Ctx = CanvasRenderingContext2D;
+export const MONO: string;
+export function fonte(tam: number, familia?: string, peso?: number): string;
+export function carregarImg(src: string, cache: Map<string, unknown>): Promise<HTMLImageElement | null>;
+export function cobrir(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number, h: number): void;
+export function marcaNoCanvas(ctx: Ctx, x: number, y: number, altura: number, cor: string, alpha?: number): number;
+export function marcaLargura(altura: number): number;
+export function textoEspacado(ctx: Ctx, txt: string, x: number, y: number, tracking: number, align?: "left" | "center" | "right"): number;
+export function rotuloAjustado(ctx: Ctx, txt: string, x: number, y: number, larguraMax: number, tracking?: number, corpo?: number): number;
+export function cifraNoCanvas(ctx: Ctx, sig: Uint8Array, cx: number, cy: number, raio: number, cor: string): void;
+export function glifoInstagram(ctx: Ctx, x: number, y: number, lado: number, cor: string): void;
+export function qrMatriz(texto: string): { n: number; m: boolean[][] } | null;

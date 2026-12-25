@@ -13,10 +13,11 @@ import {
   baixar, comprimirImagem, fmtData, type FotoCert,
 } from "../certificado/desenho";
 import {
-  imagemEmAlta, imagemGuardadaComoDataUrl, imagemParaGuardar, paraDesenho, pdfDaImagem,
+  imagemGuardadaComoDataUrl, imagemParaGuardar, paraDesenho, pdfDaImagem,
 } from "../certificado/arquivos";
 import { CabecaPagina } from "./Abas";
-import { hojeSP, laudoCabe } from "../certificado/cabe";
+import { hojeSP } from "../certificado/cabe";
+import { imagemDoCertificado } from "../certificado/modelo";
 import { lerMensagem } from "../certificado/colar";
 import { planilha } from "../certificado/planilha";
 import { EnviarCliente } from "./EnviarCliente";
@@ -227,7 +228,6 @@ export function Emissao({ origem, transferir }: { origem?: OrigemEmissao; transf
   const [escolhido, setEscolhido] = useState(false);
   const [tocado, setTocado] = useState(false);
   const [previa, setPrevia] = useState<string | null>(null);
-  const [cabe, setCabe] = useState(true);
   const [previaFalhou, setPreviaFalhou] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
   const [emitindo, setEmitindo] = useState(false);
@@ -297,8 +297,8 @@ export function Emissao({ origem, transferir }: { origem?: OrigemEmissao; transf
     let vivo = true;
     const t = setTimeout(async () => {
       try {
-        const d = await imagemEmAlta({ ...desenhoDoForm(f), id: "PRÉVIA", sig: null, cifra: null }, cache.current);
-        if (vivo) { setPrevia(d); setCabe(laudoCabe(desenhoDoForm(f))); setPreviaFalhou(false); }
+        const d = await imagemDoCertificado({ ...desenhoDoForm(f), id: "PRÉVIA", sig: null, cifra: null }, cache.current);
+        if (vivo) { setPrevia(d); setPreviaFalhou(false); }
       } catch { if (vivo) setPreviaFalhou(true); }
     }, 300);
     return () => { vivo = false; clearTimeout(t); };
@@ -420,7 +420,7 @@ export function Emissao({ origem, transferir }: { origem?: OrigemEmissao; transf
       };
       const cert = emitido.current ?? (emitido.current = await api.emitir(dados));
       localStorage.setItem(guardaNome, f.autenticador);
-      const imagem = await imagemEmAlta(paraDesenho(cert, f.fotos), cache.current)
+      const imagem = await imagemDoCertificado(paraDesenho(cert, f.fotos), cache.current)
         .catch(() => { throw new Error(`O certificado ${cert.id} foi emitido, mas a imagem não foi desenhada. Toque de novo: só a imagem será refeita.`); });
       setResultado({ cert, imagem });
       setConfirmar(false);
@@ -662,7 +662,6 @@ export function Emissao({ origem, transferir }: { origem?: OrigemEmissao; transf
 
           </>}
 
-          {!cabe && <Faixa tom="atencao">O texto do laudo não cabe inteiro no certificado e o fim será cortado. Encurte as observações ou desmarque alguns pontos.</Faixa>}
           {lendoFotos && <p className="pequeno secundario" role="status">Preparando as fotos…</p>}
           {problemas.length > 0 && (origem || tocado) && <Faixa tom="atencao">{problemas.join(" ")}</Faixa>}
           <Botao type="submit" variante="principal" largo icone="selo" disabled={(Boolean(origem) && problemas.length > 0) || chave.dados === false || lendoFotos}>{origem ? "Emitir certificado" : "Gerar certificado"}</Botao>

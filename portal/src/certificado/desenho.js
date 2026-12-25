@@ -975,17 +975,19 @@ function matrizBase(v) {
 function preencherFormato(m, n, mascara) {
     const f = bitsFormato(mascara);
     const bit = (i) => ((f >> i) & 1) === 1;
+    /* m[linha][coluna]. No aplicativo antigo linha e coluna estavam trocadas aqui,
+       e boa parte dos leitores não conseguia ler o QR. */
     for (let i = 0; i <= 5; i++)
-        m[8][i] = bit(i);
-    m[8][7] = bit(6);
+        m[i][8] = bit(i);
+    m[7][8] = bit(6);
     m[8][8] = bit(7);
-    m[7][8] = bit(8);
+    m[8][7] = bit(8);
     for (let i = 9; i <= 14; i++)
-        m[14 - i][8] = bit(i);
+        m[8][14 - i] = bit(i);
     for (let i = 0; i <= 7; i++)
-        m[n - 1 - i][8] = bit(i);
+        m[8][n - 1 - i] = bit(i);
     for (let i = 8; i <= 14; i++)
-        m[8][n - 15 + i] = bit(i);
+        m[n - 15 + i][8] = bit(i);
 }
 function preencherVersao(m, n, v) {
     if (v < 7)
@@ -1543,4 +1545,6 @@ export {
   desenharCertificado,
   gerarImagem,
   dimensoesJpeg,
+  /* usados pelo desenho novo (modelo.ts) */
+  MONO, fonte, carregarImg, cobrir, marcaNoCanvas, marcaLargura, textoEspacado, rotuloAjustado, cifraNoCanvas, glifoInstagram, qrMatriz,
 };
