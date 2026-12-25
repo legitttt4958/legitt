@@ -1,7 +1,7 @@
 {
-  "name": "Portal Legitt",
+  "name": "Legitt Aplicativo",
   "short_name": "Legitt",
-  "description": "Portal do Autenticador Legitt",
+  "description": "Aplicativo de autenticação da Legitt",
   "id": "./",
   "start_url": "./",
   "scope": "./",
