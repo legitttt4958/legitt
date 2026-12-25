@@ -1,4 +1,4 @@
-// Autenticações: arquivo de certificados, emissão e envio por e-mail.
+// Autenticações: arquivo de certificados, emissão e envio ao cliente.
 // O desenho é o do aplicativo atual (src/certificado/desenho.js), sem mudança.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePortal, useCarregar } from "../app/contexto";
@@ -13,9 +13,10 @@ import {
   baixar, comprimirImagem, fmtData, hoje, type FotoCert,
 } from "../certificado/desenho";
 import {
-  bytesParaBase64, imagemEmAlta, imagemGuardadaComoDataUrl, imagemParaGuardar, paraDesenho, pdfDaImagem, semPrefixo,
+  imagemEmAlta, imagemGuardadaComoDataUrl, imagemParaGuardar, paraDesenho, pdfDaImagem,
 } from "../certificado/arquivos";
 import { CabecaPagina } from "./Abas";
+import { EnviarCliente } from "./EnviarCliente";
 import { TrazerDaGaleria } from "./Galeria";
 
 const MAX_FOTOS = 6;
@@ -102,7 +103,6 @@ function Dado({ rotulo, children }: { rotulo: string; children: ReactNode }) {
 
 function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () => void; aoMudar: () => void }) {
   const { api, perfil } = usePortal();
-  const avisar = useTorrada();
   const cert = useCarregar(() => api.certificado(id), [api, id]);
   const [imagem, setImagem] = useState<string | null | undefined>(undefined);
   useEffect(() => {
@@ -114,11 +114,17 @@ function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () =>
   const c = cert.dados;
   const ehEquipe = perfil.papel !== "loja";
 
-  const baixarPdf = async () => {
+  // O PDF fica pronto antes do toque: o navegador só deixa abrir o e-mail na hora do clique
+  const [pdf, setPdf] = useState<Uint8Array | null>(null);
+  const [erroPdf, setErroPdf] = useState(false);
+  useEffect(() => {
+    setPdf(null); setErroPdf(false);
     if (!imagem || !c) return;
-    const d = await imagemGuardadaComoDataUrl(imagem);
-    baixar(pdfDaImagem(d, { id: c.id, marca: c.marca, modelo: c.modelo }), `${c.id}.pdf`, "application/pdf");
-  };
+    let vivo = true;
+    imagemGuardadaComoDataUrl(imagem).then((d) => { if (vivo) setPdf(pdfDaImagem(d, { id: c.id, marca: c.marca, modelo: c.modelo })); })
+      .catch(() => { if (vivo) setErroPdf(true); });
+    return () => { vivo = false; };
+  }, [imagem, c?.id]);
 
   return (
     <Janela titulo={c?.id ?? id} aberta fechar={fechar} className="janela--larga">
@@ -147,50 +153,15 @@ function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () =>
                   {ehEquipe && c.drive_url && <Dado rotulo="Google Drive"><a href={c.drive_url} target="_blank" rel="noreferrer">Abrir o PDF no Drive</a></Dado>}
                 </dl>
                 <div className="linha">
-                  <Botao icone="baixar" disabled={!imagem} onClick={() => void baixarPdf()}>Baixar PDF</Botao>
+                  <Botao icone="baixar" disabled={!pdf} onClick={() => pdf && baixar(pdf, `${c.id}.pdf`, "application/pdf")}>Baixar PDF</Botao>
                   {imagem && <a className="botao" href={imagem} download={`${c.id}.jpg`}><Icone nome="foto" tamanho={18} />Baixar imagem</a>}
                 </div>
-                {ehEquipe && imagem && (
-                  <EnviarEmail cert={c} gerarPdf={async () => bytesParaBase64(pdfDaImagem(await imagemGuardadaComoDataUrl(imagem), c))}
-                    fotos={[]} aoEnviar={() => { avisar("E-mail enviado."); cert.recarregar(); aoMudar(); }} />
-                )}
+                {erroPdf && <Faixa tom="erro">Não foi possível montar o PDF. Feche e abra de novo.</Faixa>}
+                {ehEquipe && pdf && <EnviarCliente cert={c} pdf={pdf} aoMarcar={() => { cert.recarregar(); aoMudar(); }} />}
               </div>
             </div>
           )}
     </Janela>
-  );
-}
-
-// ---------------------------------------------------------------- Enviar por e-mail
-function EnviarEmail({ cert, gerarPdf, fotos, aoEnviar, aguarde }: {
-  cert: Certificado; gerarPdf: () => Promise<string>; fotos: string[]; aoEnviar: (para: string) => void; aguarde?: string;
-}) {
-  const { api } = usePortal();
-  const configurado = useCarregar(() => api.gmailConfigurado(), [api]);
-  const [email, setEmail] = useState(cert.email_cliente ?? "");
-  const [erro, setErro] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
-  if (configurado.dados === false) {
-    return <Faixa>O envio por e-mail ainda não foi ligado. Um administrador liga em Administração › Gmail e Drive. Enquanto isso, baixe o PDF.</Faixa>;
-  }
-  const enviar = async () => {
-    setErro(null);
-    if (!EMAIL.test(email.trim())) { setErro("Confira o e-mail do cliente."); return; }
-    setEnviando(true);
-    try {
-      await api.enviarEmail(cert.id, email.trim(), await gerarPdf(), fotos, Boolean(cert.enviado_em));
-      aoEnviar(email.trim());
-    } catch (e) { setErro((e as Error).message); } finally { setEnviando(false); }
-  };
-  return (
-    <form className="coluna" style={{ gap: 10 }} noValidate onSubmit={(e) => { e.preventDefault(); void enviar(); }}>
-      <hr className="separador" />
-      <Campo rotulo="Enviar por e-mail" type="email" inputMode="email" autoComplete="off" placeholder="email@cliente.com" value={email}
-        onChange={(e) => setEmail(e.target.value)} erro={erro}
-        ajuda={cert.enviado_em ? `Já enviado para ${cert.enviado_para}. Enviar de novo manda outra cópia.` : "O cliente recebe o PDF pelo Gmail da Legitt."} />
-      {aguarde && <p className="pequeno secundario">{aguarde}</p>}
-      <Botao type="submit" variante="principal" icone="email" carregando={enviando} disabled={Boolean(aguarde)}>{cert.enviado_em ? "Enviar de novo" : "Enviar e-mail"}</Botao>
-    </form>
   );
 }
 
@@ -383,7 +354,7 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
   };
 
   if (resultado) {
-    return <Emitido cert={resultado.cert} imagem={resultado.imagem} fotos={f.fotos} solicitacao={origem?.sol}
+    return <Emitido cert={resultado.cert} imagem={resultado.imagem} solicitacao={origem?.sol}
       outro={() => { setResultado(null); setF(formVazio(f.autenticador)); setPrevia(null); setEscolhido(false); setTocado(false); }} />;
   }
 
@@ -397,7 +368,7 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
   return (
     <>
       <CabecaPagina titulo={origem ? `Emitir · solicitação #${origem.sol.numero}` : "Novo certificado"}
-        texto={origem ? "Dados e fotos vieram da solicitação. Escolha o parecer, confira a prévia e emita." : "Cliente, peça, fotos e parecer. O certificado sai na hora e vai para o e-mail do cliente."}
+        texto={origem ? "Dados e fotos vieram da solicitação. Escolha o parecer, confira a prévia e emita." : "Cliente, peça, fotos e parecer. O certificado sai na hora, com o e-mail do cliente pronto para enviar."}
         acoes={<a className="botao" href={origem ? link("fila", { id: origem.sol.id }) : link("autenticacoes")}><Icone nome="voltar" tamanho={18} />Voltar</a>} />
       {chave.dados === false && <Faixa tom="atencao">A chave de assinatura ainda não foi guardada no portal. Guarde em Administração › Chave de assinatura antes de emitir.</Faixa>}
       <div className="grade-emissao">
@@ -621,7 +592,7 @@ export function Emissao({ origem }: { origem?: OrigemEmissao }) {
           <Dado rotulo="Parecer"><Etiqueta tom={f.veredito === "autentico" ? "ok" : "erro"}>{NOME_VEREDITO[f.veredito]}</Etiqueta></Dado>
           <Dado rotulo="Peça">{[f.marca, f.modelo, f.categoria].filter(Boolean).join(" · ")}</Dado>
           <Dado rotulo={origem ? "Titular" : "Cliente"}>{f.titular || "—"}</Dado>
-          <Dado rotulo="E-mail">{f.email_cliente.trim() || "Sem envio por e-mail"}</Dado>
+          <Dado rotulo="E-mail">{f.email_cliente.trim() || "Não informado"}</Dado>
           <Dado rotulo="Autenticador">{f.autenticador}</Dado>
           <Dado rotulo="Fotos">{f.fotos.length}</Dado>
         </dl>
@@ -673,16 +644,11 @@ function Secao({ numero, titulo, detalhe, children }: { numero: number; titulo: 
 }
 
 // ---------------------------------------------------------------- Depois de emitir
-function Emitido({ cert, imagem, fotos, outro, solicitacao }: { cert: Certificado; imagem: string; fotos: FotoCert[]; outro: () => void; solicitacao?: Solicitacao }) {
+function Emitido({ cert, imagem, outro, solicitacao }: { cert: Certificado; imagem: string; outro: () => void; solicitacao?: Solicitacao }) {
   const { api } = usePortal();
-  const [entrega, setEntrega] = useState<"" | "enviando" | "ok" | "erro" | "desligado">("");
-  const [erroEntrega, setErroEntrega] = useState("");
-  const avisar = useTorrada();
   const [guardada, setGuardada] = useState<"enviando" | "ok" | "erro">("enviando");
-  const [drive, setDrive] = useState<"" | "enviando" | "ok" | "erro" | "desligado">("");
   const [enviado, setEnviado] = useState<string | null>(null);
   const pdf = useMemo(() => pdfDaImagem(imagem, { id: cert.id, marca: cert.marca, modelo: cert.modelo }), [imagem, cert]);
-  const fotosB64 = useMemo(() => fotos.map((x) => semPrefixo(x.src)), [fotos]);
   const comecou = useRef(false);
   const destino = (solicitacao?.email ?? cert.email_cliente ?? "").trim();
 
@@ -691,34 +657,11 @@ function Emitido({ cert, imagem, fotos, outro, solicitacao }: { cert: Certificad
     try { await api.enviarImagem(cert.id, await imagemParaGuardar(imagem)); setGuardada("ok"); } catch { setGuardada("erro"); }
   }, [api, cert.id, imagem]);
 
-  const arquivar = useCallback(async () => {
-    if (!(await api.gmailConfigurado().catch(() => false))) { setDrive("desligado"); return; }
-    setDrive("enviando");
-    try { await api.arquivarNoDrive(cert.id, bytesParaBase64(pdf), fotosB64); setDrive("ok"); } catch { setDrive("erro"); }
-  }, [api, cert.id, pdf, fotosB64]);
-
-  // Com o e-mail do cliente informado: guarda, arquiva e envia o e-mail sozinho, uma vez.
-  // O servidor não manda duas vezes, mesmo que a tela tente de novo.
-  const entregar = useCallback(async (reenviar: boolean) => {
-    if (!destino) return;
-    setEntrega("enviando"); setErroEntrega("");
-    try {
-      const r = await api.enviarEmail(cert.id, destino, bytesParaBase64(pdf), [], reenviar);
-      setEnviado(r.para); setEntrega("ok");
-    } catch (e) { setEntrega("erro"); setErroEntrega((e as Error).message); }
-  }, [api, cert.id, pdf, destino]);
-
   useEffect(() => {
     if (comecou.current) return;
     comecou.current = true;
     void guardarImagem();
-    void (async () => {
-      await arquivar();
-      if (!destino) return;
-      if (!(await api.gmailConfigurado().catch(() => false))) { setEntrega("desligado"); return; }
-      await entregar(false);
-    })();
-  }, [guardarImagem, arquivar, entregar, destino, api]);
+  }, [guardarImagem]);
 
   return (
     <>
@@ -738,24 +681,18 @@ function Emitido({ cert, imagem, fotos, outro, solicitacao }: { cert: Certificad
             </dl>
           </Cartao>
           <div className="linha">
-            <Botao variante="principal" icone="baixar" onClick={() => baixar(pdf, `${cert.id}.pdf`, "application/pdf")}>Baixar PDF</Botao>
+            <Botao icone="baixar" onClick={() => baixar(pdf, `${cert.id}.pdf`, "application/pdf")}>Baixar PDF</Botao>
             <a className="botao" href={imagem} download={`${cert.id}.jpg`}><Icone nome="foto" tamanho={18} />Baixar imagem</a>
           </div>
           <ul className="situacoes" aria-live="polite">
             <li><Situacao estado={guardada === "ok" ? "ok" : guardada === "erro" ? "erro" : "andando"} texto={guardada === "ok" ? "Guardado no portal" : guardada === "erro" ? "A imagem não foi guardada no portal" : "Guardando no portal…"} />
               {guardada === "erro" && <Botao tamanho="pequeno" onClick={() => void guardarImagem()}>Tentar de novo</Botao>}</li>
-            {drive && <li><Situacao estado={drive === "ok" ? "ok" : drive === "erro" ? "erro" : drive === "desligado" ? "neutro" : "andando"}
-              texto={drive === "ok" ? "PDF e fotos guardados no Google Drive" : drive === "erro" ? "Não foi possível guardar no Google Drive" : drive === "desligado" ? "Google Drive ainda não ligado (Administração › Gmail e Drive)" : "Guardando no Google Drive…"} />
-              {drive === "erro" && <Botao tamanho="pequeno" onClick={() => void arquivar()}>Tentar de novo</Botao>}</li>}
-            {entrega && <li><Situacao estado={entrega === "ok" ? "ok" : entrega === "erro" ? "erro" : entrega === "desligado" ? "neutro" : "andando"}
-              texto={entrega === "ok" ? `E-mail aceito pelo Gmail para ${enviado}.${solicitacao ? " Solicitação entregue." : ""}` : entrega === "erro" ? `E-mail não enviado: ${erroEntrega}` : entrega === "desligado" ? "Envio por e-mail ainda não ligado (Administração › Gmail e Drive)" : `Enviando o e-mail para ${destino}…`} />
-              {entrega === "erro" && <Botao tamanho="pequeno" variante="principal" icone="email" onClick={() => void entregar(false)}>Reenviar</Botao>}</li>}
-            {!entrega && enviado && <li><Situacao estado="ok" texto={`E-mail enviado para ${enviado}`} /></li>}
+            {enviado && <li><Situacao estado="ok" texto={`Enviado para ${enviado}.${solicitacao ? " Solicitação entregue." : ""}`} /></li>}
           </ul>
-          {(!destino || entrega === "ok" || entrega === "desligado") && <EnviarEmail cert={{ ...cert, enviado_em: enviado ? new Date().toISOString() : cert.enviado_em, enviado_para: enviado ?? cert.enviado_para }}
-            gerarPdf={async () => bytesParaBase64(pdf)} fotos={drive === "ok" ? [] : fotosB64}
-            aguarde={drive === "enviando" ? "Aguarde terminar de guardar no Google Drive." : undefined}
-            aoEnviar={(para) => { setEnviado(para); avisar("E-mail enviado."); if (drive !== "ok") setDrive("ok"); }} />}
+          <Cartao>
+            <EnviarCliente cert={{ ...cert, email_cliente: destino || null, ...(enviado ? { enviado_em: new Date().toISOString(), enviado_para: enviado } : {}) }}
+              pdf={pdf} cliente={solicitacao?.cliente_nome} aoMarcar={setEnviado} />
+          </Cartao>
         </div>
         <div className="previa-cert">
           <img src={imagem} alt={`Certificado ${cert.id} emitido`} />
@@ -765,7 +702,7 @@ function Emitido({ cert, imagem, fotos, outro, solicitacao }: { cert: Certificad
   );
 }
 
-function Situacao({ estado, texto }: { estado: "ok" | "erro" | "andando" | "neutro"; texto: string }) {
+function Situacao({ estado, texto }: { estado: "ok" | "erro" | "andando"; texto: string }) {
   return (
     <span className={`situacao situacao--${estado}`}>
       {estado === "andando" ? <span className="girando" style={{ display: "inline-flex" }}><Icone nome="recarregar" tamanho={16} /></span>

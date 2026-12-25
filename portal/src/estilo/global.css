@@ -611,3 +611,4 @@ label.botao { cursor: pointer; }
 .chip--ver { border-style: dashed; }
 .lista-certs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: 260px; overflow-y: auto; }
 .lista-certs li { display: flex; flex-direction: column; gap: 2px; }
+.enviar-cliente { gap: 12px; }

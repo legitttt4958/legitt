@@ -8,7 +8,6 @@ import { link, irPara, type Rota } from "../app/rota";
 import { Botao, Carregando, Cartao, ErroTela, Etiqueta, Faixa, Janela, Resumo, Selecao, Vazio, useTorrada } from "../ui/componentes";
 import { Icone } from "../ui/Icone";
 import { IRREGULARIDADES, PRESETS } from "../certificado/desenho";
-import { bytesParaBase64, imagemGuardadaComoDataUrl, pdfDaImagem } from "../certificado/arquivos";
 import type { Backend } from "../dados/backend";
 import {
   NOME_PAGAMENTO, type Conferencia, type EventoSolicitacao, type FotoSolicitacao, type Perfil, type Regras, type Solicitacao,
@@ -166,7 +165,7 @@ function ListaFila() {
           )}
 
           {entrega.length > 0 && (
-            <Bloco titulo="Entrega pendente" contagem={entrega.length} texto="Certificado emitido, e-mail ainda não aceito pelo Gmail.">
+            <Bloco titulo="Entrega pendente" contagem={entrega.length} texto="Certificado emitido, ainda não marcado como enviado.">
               <ul className="cartoes-fila">{entrega.map(cartao)}</ul>
             </Bloco>
           )}
@@ -210,7 +209,7 @@ function CartaoFila({ s, agora, regras, posicao, meu, autenticador, detalhe }: {
             <Etiqueta tom="neutra" icone={s.pagamento === "coins" ? "moeda" : null}>{s.pagamento === "coins" ? "Legitt Coins" : "Avulso"}{s.pago_em ? "" : " · a confirmar"}</Etiqueta>
             {autenticador && !meu && <span className="pequeno secundario">com {autenticador.split(" ")[0]}</span>}
           </span>
-          {s.envio_erro && <span className="pequeno cartao-fila__erro"><Icone nome="alerta" tamanho={14} /> E-mail não enviado. Abra para reenviar.</span>}
+          {s.envio_erro && <span className="pequeno cartao-fila__erro"><Icone nome="alerta" tamanho={14} /> E-mail não enviado. Abra para enviar.</span>}
           {detalhe && <span className="pequeno secundario">{detalhe}</span>}
           <Prazo s={s} agora={agora} prazoMin={regras?.prazo_minutos} avisoMin={regras?.aviso_minutos} compacto />
         </span>
@@ -375,7 +374,7 @@ function TelaAnalise({ s, fotos, eventos, regras, recarregar }: {
               {atende && !s.pago_em && aberta && s.estado !== "recebida" && (
                 <Botao icone="moeda" carregando={fazendo === "pagar"} onClick={() => void agir("pagar", () => api.confirmarPagamento(s.id), "Pagamento confirmado.")}>Confirmar pagamento</Botao>
               )}
-              {s.estado === "emitida" && s.certificado_id && (atende || autentica) && <Reenviar s={s} aoTerminar={recarregar} />}
+              {s.estado === "emitida" && s.certificado_id && (atende || autentica) && <a className="botao botao--principal" href={link("autenticacoes", { id: s.certificado_id })}><Icone nome="email" tamanho={18} />Enviar ao cliente</a>}
               {admin && aberta && <Botao icone="fila" onClick={() => setJanela("prioridade")}>Mudar prioridade</Botao>}
               {atende && aberta && <Botao variante="fantasma" icone="fechar" onClick={() => setJanela("cancelar")}>Cancelar solicitação</Botao>}
             </div>
@@ -717,27 +716,6 @@ function Prioridade({ aberta, fechar, atual, confirmar }: { aberta: boolean; fec
       <textarea id="motivo-prio" className="entrada area" rows={2} maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
     </Janela>
   );
-}
-
-// ---------------------------------------------------------------- Reenviar (entrega pendente)
-function Reenviar({ s, aoTerminar }: { s: Solicitacao; aoTerminar: () => void }) {
-  const { api } = usePortal();
-  const avisar = useTorrada();
-  const [indo, setIndo] = useState(false);
-  const enviar = async () => {
-    if (!s.certificado_id || !s.email) { avisar("A solicitação não tem e-mail.", true); return; }
-    setIndo(true);
-    try {
-      const url = await api.imagemCertificado(s.certificado_id);
-      if (!url) throw new Error("A imagem do certificado não está no portal. Abra o certificado em Autenticações.");
-      const cert = await api.certificado(s.certificado_id);
-      const pdf = pdfDaImagem(await imagemGuardadaComoDataUrl(url), { id: s.certificado_id, marca: cert?.marca, modelo: cert?.modelo });
-      // O servidor não manda duas vezes: se o Gmail já aceitou, só marca como entregue.
-      const r = await api.enviarEmail(s.certificado_id, s.email, bytesParaBase64(pdf), []);
-      avisar(r.ja_enviado ? "Este e-mail já tinha sido enviado. Marcado como entregue." : `E-mail enviado para ${r.para}.`);
-    } catch (e) { avisar((e as Error).message, true); } finally { setIndo(false); aoTerminar(); }
-  };
-  return <Botao variante={s.envio_erro ? "principal" : "secundario"} icone="email" carregando={indo} onClick={() => void enviar()}>{s.envio_erro ? "Reenviar e-mail" : "Enviar e-mail"}</Botao>;
 }
 
 // ============================================================================

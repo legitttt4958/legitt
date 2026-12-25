@@ -39,7 +39,6 @@ export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: (
   ganchos: { emitida?: (sol: string, cert: string) => void; entregue?: (cert: string, para: string) => void } = {}) {
   const lista: Certificado[] = [];
   const imagens = new Map<string, string>();
-  let gmail = false;
   let chave = true;
   const pronto = (async () => {
     lista.push(
@@ -91,38 +90,17 @@ export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: (
       if (imagens.has(id) && !imagens.get(id)!.startsWith("data:")) throw new ErroPortal("A imagem deste certificado já foi guardada.");
       imagens.set(id, URL.createObjectURL(jpeg));
     },
-    async enviarEmail(id: string, email: string, _pdf?: string, _fotos?: string[], reenviar?: boolean) {
-      await espera(400);
-      if (!gmail) throw new ErroPortal("O envio por e-mail ainda não foi configurado. Peça a um administrador (Administração › Gmail e Drive).");
+    async marcarEnviado(id: string, para: string) {
+      await espera();
       const c = lista.find((x) => x.id === id);
-      if (c?.enviado_em && !reenviar) { ganchos.entregue?.(id, c.enviado_para ?? email); return { para: c.enviado_para ?? email, drive_url: c.drive_url, ja_enviado: true }; }
-      if (c) Object.assign(c, { enviado_em: new Date().toISOString(), enviado_para: email, email_cliente: c.email_cliente ?? email, drive_url: c.drive_url ?? "https://drive.google.com/demonstracao" });
-      ganchos.entregue?.(id, email);
-      return { para: email, drive_url: c?.drive_url ?? null };
-    },
-    async arquivarNoDrive(id: string) {
-      await espera(300);
-      if (!gmail) throw new ErroPortal("O envio por e-mail ainda não foi configurado. Peça a um administrador (Administração › Gmail e Drive).");
-      const c = lista.find((x) => x.id === id);
-      if (c) c.drive_url = "https://drive.google.com/demonstracao";
-      return c?.drive_url ?? null;
+      if (c) Object.assign(c, { enviado_em: new Date().toISOString(), enviado_para: para, email_cliente: c.email_cliente ?? para });
+      ganchos.entregue?.(id, para);
     },
     async chaveGuardada() { return ehAdmin() && chave; },
     async guardarChave(k: string) {
       await espera();
       if (!/^[0-9a-f]{64}$/i.test(k.replace(/[^0-9a-f]/gi, ""))) throw new ErroPortal("A chave tem 64 caracteres (números de 0 a 9 e letras de a até f).");
       chave = true;
-    },
-    async gmailConfigurado() { return gmail; },
-    async configurarGmail(url: string) {
-      await espera();
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url.trim())) throw new ErroPortal("O endereço do Apps Script começa com https://script.google.com/macros/s/ e termina com /exec.");
-      gmail = true;
-    },
-    async testarGmail() {
-      await espera(400);
-      if (!gmail) throw new ErroPortal("O envio por e-mail ainda não foi configurado.");
-      return { para: "admin@exemplo.legitt" };
     },
     async importarCertificados(itens: unknown[], simular: boolean): Promise<ResultadoImportacao> {
       await pronto; await espera();

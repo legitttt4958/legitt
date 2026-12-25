@@ -1,12 +1,11 @@
 // Operação de ponta a ponta, contra o Supabase local (nunca o de produção):
 // nova solicitação com conferência das fotos, fila ao vivo, dois autenticadores
-// assumindo ao mesmo tempo, pausa e retomada, emissão ligada, entrega automática
-// pelo Gmail (Apps Script de mentira), falha e reenvio sem duplicar, loja parceira.
+// assumindo ao mesmo tempo, pausa e retomada, emissão ligada, entrega à mão
+// marcada no portal, loja parceira.
 // Uso: npx supabase start; npx vite; node testes/operacao.e2e.mjs
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 import { execSync } from "node:child_process";
-import { createServer } from "node:http";
 import { createClient } from "@supabase/supabase-js";
 
 const BASE = process.env.BASE || "http://127.0.0.1:5173/legitt/portal/";
@@ -23,27 +22,6 @@ async function acessibilidade(p, nome) {
   const graves = r.violations.filter((v) => ["serious", "critical"].includes(v.impact));
   conferir(graves.length === 0, `acessibilidade sem problemas graves: ${nome}` + (graves.length ? " → " + graves.map((v) => `${v.id} (${v.nodes.length}) ${v.nodes[0]?.target}`).join("; ") : ""));
 }
-
-// --- Apps Script de mentira -------------------------------------------------
-const recebidos = [];
-let scriptFalha = false;
-const SEGREDO = "segredo-de-teste-com-mais-de-24-caracteres";
-const script = createServer((req, res) => {
-  let corpo = "";
-  req.on("data", (d) => (corpo += d));
-  req.on("end", () => {
-    const d = JSON.parse(corpo || "{}");
-    res.setHeader("content-type", "application/json");
-    if (d.segredo !== SEGREDO) return res.end(JSON.stringify({ ok: false, erro: "segredo" }));
-    if (scriptFalha && d.acao === "enviar") { res.statusCode = 500; return res.end("erro"); }
-    recebidos.push(d);
-    const drive = d.arquivar || d.acao === "arquivar" ? `https://drive.google.com/file/d/teste-${d.id}/view` : undefined;
-    res.end(JSON.stringify({ ok: true, restantes: 90, drive_url: drive }));
-  });
-});
-await new Promise((r) => script.listen(0, "0.0.0.0", r));
-const PORTA = script.address().port;
-const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}'`).toString().trim();
 
 const PESSOAS = {
   dono: ["dono@teste.legitt", "Davi Lacerda", "admin"],
@@ -71,7 +49,6 @@ const SENHA = "senha-de-teste-123";
   await dono.auth.signInWithPassword({ email: PESSOAS.dono[0], password: SENHA });
   const g = await dono.rpc("guardar_chave", { p_chave: "0f".repeat(32) });
   if (g.error) throw g.error;
-  sql(`select public.segredo_gravar('legitt_gmail_url', 'http://${GATEWAY}:${PORTA}/exec', ''); select public.segredo_gravar('legitt_gmail_segredo', '${SEGREDO}', '');`);
 
   const nav = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
   const erros = [];
@@ -240,7 +217,7 @@ const SENHA = "senha-de-teste-123";
   conferir(venceDepois - venceAntes >= 4000 && venceDepois - venceAntes < 15000, `prazo empurrado pelo tempo da pausa (${Math.round((venceDepois - venceAntes) / 1000)} s)`);
   conferir(sql(`select estado from solicitacoes where id='${solId}'`) === "em_analise", "volta para quem estava com o item");
 
-  console.log("\nParecer, emissão ligada e entrega automática pelo Gmail");
+  console.log("\nParecer, emissão ligada e entrega");
   await aut.getByRole("button", { name: "Parecer e certificado" }).first().click();
   await aut.getByRole("heading", { name: /Emitir · solicitação #/ }).waitFor();
   await aut.locator(".fotos-grade img").first().waitFor({ timeout: 20000 });
@@ -255,26 +232,18 @@ const SENHA = "senha-de-teste-123";
   await aut.getByRole("button", { name: "Emitir certificado" }).click();
   await aut.getByRole("button", { name: "Emitir agora" }).click();
   await aut.getByRole("heading", { name: "Certificado emitido" }).waitFor({ timeout: 30000 });
-  await aut.getByText(/E-mail aceito pelo Gmail para maria@exemplo.com/).waitFor({ timeout: 30000 });
+  await aut.getByText("Guardado no portal").waitFor({ timeout: 30000 });
   const certId = sql(`select certificado_id from solicitacoes where id='${solId}'`);
   conferir(/^LGT-\d{4}-[A-Z0-9]{6}$/.test(certId), `certificado ${certId} ligado à solicitação`);
-  conferir(sql(`select estado from solicitacoes where id='${solId}'`) === "entregue", "solicitação 'Entregue' quando o Gmail aceitou");
-  const enviados = recebidos.filter((r) => r.acao === "enviar" && r.id === certId);
-  conferir(enviados.length === 1, "um e-mail só");
-  conferir(enviados[0]?.assunto === `Seu certificado Legitt está pronto · ${certId}`, "assunto padrão com o número");
-  conferir(/^Olá, Maria Cliente, seu certificado\/LC está pronto!/.test(enviados[0]?.texto ?? ""), "mensagem padrão com o nome da cliente");
-  conferir(enviados[0]?.anexo?.tipo === "application/pdf", "PDF anexado");
+  conferir(sql(`select estado from solicitacoes where id='${solId}'`) === "emitida", "não vira 'Entregue' antes de alguém marcar");
+  await aut.getByText("Ver a mensagem ou copiar").click();
+  conferir(/^Olá, Maria Cliente, seu certificado\/LC está pronto!/.test(await aut.locator(".mensagem-pronta__texto").innerText()), "mensagem pronta com o nome da cliente");
+  await aut.getByRole("button", { name: "Marcar como enviado" }).click();
+  await aut.getByText(/Enviado para maria@exemplo.com\. Solicitação entregue\./).waitFor();
+  conferir(sql(`select estado from solicitacoes where id='${solId}'`) === "entregue", "marcar como enviado entrega a solicitação");
   if (FOTOS) await aut.screenshot({ path: `${FOTOS}/fase3-emitido-entregue.png`, fullPage: true });
-  // repetir sem querer não manda de novo
-  const r2 = await aut.evaluate(async ([url, chave, id]) => {
-    const s = JSON.parse(localStorage.getItem("legitt-portal") ?? "{}");
-    const r = await fetch(`${url}/functions/v1/certificados`, { method: "POST", headers: { "content-type": "application/json", apikey: chave, authorization: `Bearer ${s.access_token}` },
-      body: JSON.stringify({ acao: "enviar", id, email: "maria@exemplo.com", pdf: "JVBERi0xLjQK", fotos: [] }) });
-    return r.json();
-  }, [st.API_URL, st.ANON_KEY, certId]);
-  conferir(r2.ja_enviado === true && recebidos.filter((r) => r.acao === "enviar" && r.id === certId).length === 1, "repetir o envio por engano não manda outro e-mail");
 
-  console.log("\nFalha no envio: 'Precisa de você agora' e 'Reenviar'");
+  console.log("\nEntrega pendente, enviada por outra pessoa");
   // segunda peça, direto pelo banco (já testamos a tela acima)
   const at = createClient(st.API_URL, st.ANON_KEY, { auth: { persistSession: false } });
   await at.auth.signInWithPassword({ email: PESSOAS.atend[0], password: SENHA });
@@ -296,24 +265,20 @@ const SENHA = "senha-de-teste-123";
   await aut.getByRole("radio", { name: "Não autêntico" }).click();
   await aut.getByRole("button", { name: "costura irregular" }).click();
   await aut.locator(".previa-cert img").waitFor();
-  scriptFalha = true;
   await aut.getByRole("button", { name: "Emitir certificado" }).click();
   await aut.getByRole("button", { name: "Emitir agora" }).click();
-  await aut.getByText(/E-mail não enviado/).waitFor({ timeout: 30000 });
+  await aut.getByText("Guardado no portal").waitFor({ timeout: 30000 });
   const cert2 = sql(`select certificado_id from solicitacoes where id='${sol2}'`);
   conferir(sql(`select codigo is null from certificados where id='${cert2}'`) === "t", "não autêntico sem código de validação");
-  conferir(sql(`select estado from solicitacoes where id='${sol2}'`) === "emitida" && sql(`select envio_erro is not null from solicitacoes where id='${sol2}'`) === "t", "falha fica registrada; não vira 'Entregue'");
   await atend.goto(BASE + "#/fila");
-  await atend.locator(".bloco-fila--erro").waitFor({ timeout: 10000 });
-  conferir(/Precisa de você agora/.test(await atend.locator(".bloco-fila--erro").innerText()) && /E-mail não enviado/.test(await atend.locator(".bloco-fila--erro").innerText()), "aparece em 'Precisa de você agora'");
-  if (FOTOS) await atend.screenshot({ path: `${FOTOS}/fase3-fila.png`, fullPage: true });
-  scriptFalha = false;
-  await atend.locator(".bloco-fila--erro .cartao-fila").first().click();
-  await atend.getByRole("button", { name: "Reenviar e-mail" }).click();
-  await atend.getByText("E-mail enviado para pedro@exemplo.com.").waitFor({ timeout: 30000 });
-  conferir(sql(`select estado from solicitacoes where id='${sol2}'`) === "entregue", "'Reenviar' entrega");
-  conferir(recebidos.filter((r) => r.acao === "enviar" && r.id === cert2).length === 1, "um e-mail só depois do reenvio");
-  conferir(/Resultado|irregularidades/.test(recebidos.find((r) => r.acao === "enviar" && r.id === cert2)?.texto ?? ""), "e-mail do não autêntico fala das irregularidades");
+  const pend = atend.locator(".bloco-fila", { hasText: "Entrega pendente" });
+  await pend.waitFor({ timeout: 10000 });
+  conferir(await pend.locator(".cartao-fila").count() === 1, "aparece em 'Entrega pendente'");
+  await pend.locator(".cartao-fila").first().click();
+  await atend.getByRole("link", { name: "Enviar ao cliente" }).click();
+  await atend.getByRole("button", { name: "Marcar como enviado" }).click();
+  await atend.getByText(/Marcado como enviado para pedro@exemplo.com/).waitFor();
+  conferir(sql(`select estado from solicitacoes where id='${sol2}'`) === "entregue", "atendimento envia e a solicitação fica entregue");
 
   console.log("\nLoja parceira");
   await loja.goto(BASE + "#/dashboard");
@@ -353,7 +318,6 @@ const SENHA = "senha-de-teste-123";
 
   conferir(erros.length === 0, "sem erros no navegador" + (erros.length ? " → " + erros.slice(0, 5).join(" | ") : ""));
   await nav.close();
-  script.close();
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   process.exit(falhas ? 1 : 0);
-})().catch((e) => { console.error(e); script.close(); process.exit(1); });
+})().catch((e) => { console.error(e); process.exit(1); });

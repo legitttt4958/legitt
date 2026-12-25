@@ -1,4 +1,4 @@
-// Administração dos certificados: chave de assinatura, Gmail e Drive, e a
+// Administração dos certificados: chave de assinatura, e-mail de entrega e a
 // importação dos certificados do aplicativo atual (pelo backup dele).
 import { useEffect, useState, type ReactNode } from "react";
 import { usePortal, useCarregar } from "../app/contexto";
@@ -9,11 +9,7 @@ import { bytesParaHex, codigoDaAssinatura, hexParaBytes, msgCodigo, type CertDes
 import { imagemEmAlta, imagemParaGuardar } from "../certificado/arquivos";
 import { abrirBackup, fonteDoBackup, type FonteApp } from "../certificado/backup";
 import { procurarNoAparelho } from "../certificado/aparelho";
-import codigoScript from "../../apps-script/Codigo.gs?raw";
-
-async function copiar(texto: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(texto); return true; } catch { return false; }
-}
+import { contaGmail, guardarContaGmail } from "../certificado/mensagem";
 
 function Passos({ children }: { children: ReactNode }) {
   return <ol className="passos">{children}</ol>;
@@ -95,89 +91,30 @@ export function ChaveAssinatura() {
 }
 
 // ============================================================================
-// Gmail e Google Drive (Google Apps Script)
+// E-mail de entrega (envio à mão)
 // ============================================================================
 // O segredo fica guardado neste aparelho só até o envio ser ligado, para não
 // mudar se a página for recarregada enquanto a pessoa está no Google.
-const SEGREDO_PENDENTE = "legitt-portal:segredo-gmail";
-function novoSegredo() {
-  const guardado = localStorage.getItem(SEGREDO_PENDENTE);
-  if (guardado && guardado.length >= 24) return guardado;
-  const b = crypto.getRandomValues(new Uint8Array(24));
-  const s = btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  localStorage.setItem(SEGREDO_PENDENTE, s);
-  return s;
-}
-
 export function Integracoes() {
-  const { api } = usePortal();
   const avisar = useTorrada();
-  const estado = useCarregar(() => api.gmailConfigurado(), [api]);
-  const [segredo] = useState(novoSegredo);
-  const [url, setUrl] = useState("");
-  const [erro, setErro] = useState<string | null>(null);
-  const [ocupado, setOcupado] = useState<"" | "salvar" | "testar">("");
-  const [mostrar, setMostrar] = useState(false);
-  const ligado = estado.dados === true;
-
-  const salvar = async () => {
-    setErro(null); setOcupado("salvar");
-    try { await api.configurarGmail(url.trim(), segredo); localStorage.removeItem(SEGREDO_PENDENTE); avisar("Envio por e-mail ligado."); setMostrar(false); setUrl(""); estado.recarregar(); }
-    catch (e) { setErro((e as Error).message); } finally { setOcupado(""); }
-  };
-  const testar = async () => {
-    setErro(null); setOcupado("testar");
-    try { const r = await api.testarGmail(); avisar(`E-mail de teste enviado para ${r.para}.`); }
-    catch (e) { setErro((e as Error).message); } finally { setOcupado(""); }
-  };
-
-  const copiarComAviso = (t: string, o: string) => void copiar(t).then((ok) => avisar(ok ? `${o} copiado.` : "Não deu para copiar. Selecione e copie.", !ok));
-
+  const [conta, setConta] = useState(contaGmail);
+  const [salva, setSalva] = useState(contaGmail);
+  const valida = !conta.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(conta.trim());
   return (
     <section className="coluna" aria-labelledby="t-integracoes">
       <div>
-        <h2 id="t-integracoes" className="titulo-secao">Gmail e Google Drive</h2>
-        <p className="subtitulo">O portal envia o certificado pelo Gmail da Legitt e guarda o PDF e as fotos no Drive, por um script gratuito do Google. A senha do Gmail nunca é pedida.</p>
+        <h2 id="t-integracoes" className="titulo-secao">E-mail de entrega</h2>
+        <p className="subtitulo">Depois de emitir, o portal baixa o PDF e abre o e-mail já preenchido. Você anexa e envia.</p>
       </div>
-      <Cartao>
-        <div className="linha" style={{ justifyContent: "space-between" }}>
-          <span>Situação</span>
-          {estado.dados === null ? <span className="secundario">Conferindo…</span>
-            : ligado ? <Etiqueta tom="ok">Ligado</Etiqueta> : <Etiqueta tom="atencao">Desligado</Etiqueta>}
-        </div>
-        {ligado && (
-          <div className="linha" style={{ marginTop: 12 }}>
-            <Botao icone="email" carregando={ocupado === "testar"} onClick={() => void testar()}>Mandar e-mail de teste para mim</Botao>
-            <Botao variante="fantasma" onClick={() => setMostrar((m) => !m)}>{mostrar ? "Fechar" : "Configurar de novo"}</Botao>
-          </div>
-        )}
-        <p className="pequeno secundario" style={{ marginTop: 12 }}>O Gmail comum envia até 100 e-mails por dia. Passando disso, o portal avisa e você baixa o PDF.</p>
-      </Cartao>
       <MensagemEntrega />
-      {erro && <Faixa tom="erro">{erro}</Faixa>}
-      {(!ligado || mostrar) && estado.dados !== null && (
-        <Cartao>
-          <form className="formulario" noValidate onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
-            <h3 className="secao-titulo">Ligar em 10 minutos, no computador</h3>
-            <Passos>
-              <li>Entre no Google com a conta Gmail da Legitt e abra <a href="https://script.google.com/home/start" target="_blank" rel="noreferrer">script.google.com</a>. Toque em <strong>Novo projeto</strong>.</li>
-              <li>Apague o que estiver escrito no editor, toque em <strong>Copiar o script</strong> aqui embaixo e cole lá. Dê o nome <strong>Portal Legitt</strong> ao projeto e salve (ícone de disquete).
-                <div className="linha" style={{ marginTop: 8 }}><Botao tamanho="pequeno" icone="copiar" onClick={() => copiarComAviso(codigoScript, "Script")}>Copiar o script</Botao></div></li>
-              <li>No menu da esquerda, abra <strong>Configurações do projeto</strong> (engrenagem). Em <strong>Propriedades do script</strong>, toque em <strong>Adicionar propriedade</strong>. Nome: <span className="mono">SEGREDO</span>. Valor: o segredo abaixo. Salve.
-                <div className="coluna" style={{ marginTop: 8, gap: 8 }}>
-                  <code className="segredo-caixa mono">{segredo}</code>
-                  <Botao tamanho="pequeno" icone="copiar" style={{ alignSelf: "flex-start" }} onClick={() => copiarComAviso(segredo, "Segredo")}>Copiar o segredo</Botao>
-                </div></li>
-              <li>Volte ao editor. No alto, escolha a função <strong>autorizar</strong> e toque em <strong>Executar</strong>. O Google pede permissão para enviar e-mails e usar o Drive: escolha a conta da Legitt, toque em <strong>Avançado</strong> › <strong>Acessar Portal Legitt</strong> › <strong>Permitir</strong>.</li>
-              <li>Toque em <strong>Implantar</strong> › <strong>Nova implantação</strong>. Na engrenagem, escolha <strong>App da Web</strong>. Em <strong>Executar como</strong>: <strong>Eu</strong>. Em <strong>Quem pode acessar</strong>: <strong>Qualquer pessoa</strong>. Toque em <strong>Implantar</strong>.</li>
-              <li>Copie o <strong>URL do app da Web</strong> (termina em <span className="mono">/exec</span>), cole abaixo e toque em <strong>Ligar</strong>.</li>
-            </Passos>
-            <Campo rotulo="URL do app da Web" placeholder="https://script.google.com/macros/s/.../exec" value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" spellCheck={false} />
-            <Botao type="submit" variante="principal" carregando={ocupado === "salvar"} disabled={!url.trim()}>Ligar</Botao>
-            <p className="pequeno secundario">Depois de ligar, use "Mandar e-mail de teste para mim" para conferir.</p>
-          </form>
-        </Cartao>
-      )}
+      <Cartao>
+        <form className="coluna" noValidate onSubmit={(e) => { e.preventDefault(); guardarContaGmail(conta.trim()); setSalva(conta.trim()); avisar("Conta salva neste aparelho."); }}>
+          <h3 className="secao-titulo">Conta do Gmail neste aparelho</h3>
+          <Campo rotulo="Gmail da Legitt (opcional)" type="email" inputMode="email" autoComplete="off" value={conta} onChange={(e) => setConta(e.target.value)}
+            erro={valida ? null : "Este e-mail parece incompleto."} ajuda="Se o navegador tem mais de uma conta do Google, o e-mail abre nesta." />
+          <Botao type="submit" disabled={!valida || conta.trim() === salva} style={{ alignSelf: "flex-start" }}>Salvar conta</Botao>
+        </form>
+      </Cartao>
     </section>
   );
 }
@@ -414,7 +351,7 @@ function MensagemEntrega() {
     <Cartao>
       <form className="coluna" noValidate onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
         <h3 className="secao-titulo">Mensagem do e-mail de entrega</h3>
-        <p className="pequeno secundario">Vai sozinha logo depois da emissão. Use <strong>{"{nome do cliente}"}</strong> e <strong>{"{número}"}</strong>: o portal troca pelo nome e pelo número do certificado.</p>
+        <p className="pequeno secundario">Aparece pronta na hora de enviar. Use <strong>{"{nome do cliente}"}</strong> e <strong>{"{número}"}</strong>: o portal troca pelo nome e pelo número do certificado.</p>
         <Campo rotulo="Assunto" value={assunto} maxLength={150} onChange={(e) => setAssunto(e.target.value)} />
         <div className="campo">
           <label className="campo__rotulo" htmlFor="msg-entrega">Mensagem</label>

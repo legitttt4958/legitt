@@ -241,7 +241,7 @@ export function criarOperacaoDemo(ctx: Ctx) {
       const s = sols.find((x) => x.certificado_id === cert && x.estado === "emitida");
       if (!s) return;
       Object.assign(s, { estado: "entregue", entregue_em: iso(Date.now()) });
-      evento(s.id, "entregue", `E-mail aceito para ${para}`, "sistema");
+      evento(s.id, "entregue", `Enviado à mão para ${para}`);
       mudou();
     },
   };

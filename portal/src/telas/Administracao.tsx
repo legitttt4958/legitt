@@ -1,4 +1,4 @@
-// Administração: equipe, certificados (chave, Gmail e Drive, importação) e histórico de ações
+// Administração: equipe, certificados (chave, e-mail de entrega, importação) e histórico de ações
 import { useEffect, useMemo, useState } from "react";
 import { Botao, Campo, Carregando, ErroTela, Etiqueta, Faixa, Janela, Selecao, Tabela, Vazio, useTorrada } from "../ui/componentes";
 import { usePortal, useCarregar } from "../app/contexto";
@@ -240,7 +240,7 @@ function Historico() {
 const SECOES = [
   { id: "equipe", nome: "Equipe" },
   { id: "chave", nome: "Chave de assinatura" },
-  { id: "integracoes", nome: "Gmail e Drive" },
+  { id: "integracoes", nome: "E-mail de entrega" },
   { id: "trazer", nome: "Trazer do aplicativo" },
   { id: "historico", nome: "Histórico de ações" },
 ] as const;

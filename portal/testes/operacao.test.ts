@@ -238,6 +238,13 @@ describe("emissão a partir da solicitação", () => {
     expect(Number(sql("select count(*) from certificados"))).toBe(1);
   });
 
+  it("só a equipe marca o envio à mão, com e-mail válido", async () => {
+    const c = sql("select id from certificados limit 1");
+    expect((await lojaA.cli.rpc("marcar_enviado", { p_cert: c, p_para: "x@y.com" })).error?.message).toMatch(/Só a equipe/);
+    expect((await atend.cli.rpc("marcar_enviado", { p_cert: c, p_para: "errado" })).error).not.toBeNull();
+    expect((await atend.cli.rpc("marcar_enviado", { p_cert: "NAO-EXISTE", p_para: "x@y.com" })).error?.message).toMatch(/não encontrado/);
+  });
+
   it("vira entregue só quando o servidor confirma o envio do Gmail", async () => {
     const c = sql("select certificado_id from solicitacoes where estado = 'emitida' limit 1");
     expect((await aut.cli.rpc("marcar_entregue", { p_cert: c, p_para: "x@y.com" })).error).not.toBeNull();

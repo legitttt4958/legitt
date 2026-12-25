@@ -44,6 +44,7 @@ function traduzir(e: unknown): Error {
   // Mensagens que o próprio banco escreve em português (funções do portal)
   if (["22023", "55000", "P0001"].includes(cod) || (cod === "42501" && /^Só /.test(m))) return new ErroPortal(m);
   if (/não pode ser (alterado|apagado)/.test(m)) return new ErroPortal(m);
+  if (cod === "PGRST202") return new ErroPortal("Falta aplicar a atualização do banco no Supabase para usar isto.");
   if (/clientes_instagram_unico/.test(m)) return new ErroPortal("Já existe um cadastro com esse @. Junte os dois cadastros.");
   if (/already exists|Duplicate/i.test(m)) return new ErroPortal("A imagem deste certificado já foi guardada.");
   if (/row-level security|Unauthorized|403/i.test(m)) return new ErroPortal("Sem permissão para isso.");
@@ -346,27 +347,12 @@ export function criarBackendSupabase(): Backend {
       const { error } = await sb.storage.from("certificados").upload(`${id}.jpg`, jpeg, { contentType: "image/jpeg", upsert: false });
       if (error) throw traduzir(error);
     },
-    async enviarEmail(id, email, pdf, fotos, reenviar) {
-      return chamarFuncao<{ para: string; drive_url: string | null; ja_enviado?: boolean }>({ acao: "enviar", id, email, pdf, fotos, reenviar: Boolean(reenviar) }, "certificados");
-    },
-    async arquivarNoDrive(id, pdf, fotos) {
-      const r = await chamarFuncao<{ drive_url: string | null }>({ acao: "arquivar", id, pdf, fotos }, "certificados");
-      return r.drive_url;
-    },
+    async marcarEnviado(id, para) { await chamar(sb.rpc("marcar_enviado", { p_cert: id, p_para: para })); },
     async chaveGuardada() {
       return Boolean(await chamar<boolean>(sb.rpc("chave_guardada")));
     },
     async guardarChave(chave, numero, codigo) {
       await chamar(sb.rpc("guardar_chave", { p_chave: chave, p_numero: numero ?? null, p_codigo: codigo ?? null }));
-    },
-    async gmailConfigurado() {
-      return Boolean(await chamar<boolean>(sb.rpc("gmail_configurado")));
-    },
-    async configurarGmail(url, segredo) {
-      await chamar(sb.rpc("configurar_gmail", { p_url: url.trim(), p_segredo: segredo }));
-    },
-    async testarGmail() {
-      return chamarFuncao<{ para: string }>({ acao: "testar" }, "certificados");
     },
     async importarCertificados(lista, simular) {
       return chamar<ResultadoImportacao>(sb.rpc("importar_certificados", { p_lista: lista, p_simular: simular }));

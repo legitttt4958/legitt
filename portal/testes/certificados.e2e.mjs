@@ -1,11 +1,10 @@
 // Certificados de ponta a ponta, contra o Supabase local (nunca o de produção):
 // trazer o backup do aplicativo, emitir, baixar o PDF, conferir o código,
-// enviar por e-mail e guardar no Drive (com um Apps Script de mentira).
+// e enviar ao cliente à mão (o Gmail é interceptado: nada sai de verdade).
 // Uso: npx supabase start; npx vite; node testes/certificados.e2e.mjs
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 import { execSync } from "node:child_process";
-import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { codigoDaAssinatura, msgCifra, msgCodigo } from "../src/certificado/desenho.js";
@@ -42,25 +41,6 @@ async function backup(conteudo, senha) {
   return JSON.stringify({ formato: "legitt-backup-1", criadoEm: new Date().toISOString(), certificados: conteudo.certificados.length, sal: b64(sal), dados: `LGT1:${b64(iv)}:${b64(c)}` });
 }
 
-// --- Apps Script de mentira (recebe o que o Google receberia) --------------
-const recebidos = [];
-const SEGREDO = "segredo-de-teste-com-mais-de-24-caracteres";
-const script = createServer((req, res) => {
-  let corpo = "";
-  req.on("data", (d) => (corpo += d));
-  req.on("end", () => {
-    const d = JSON.parse(corpo || "{}");
-    recebidos.push(d);
-    res.setHeader("content-type", "application/json");
-    if (d.segredo !== SEGREDO) return res.end(JSON.stringify({ ok: false, erro: "segredo" }));
-    const drive = d.arquivar || d.acao === "arquivar" ? `https://drive.google.com/file/d/teste-${d.id}/view` : undefined;
-    res.end(JSON.stringify({ ok: true, restantes: 90, drive_url: drive }));
-  });
-});
-await new Promise((r) => script.listen(0, "0.0.0.0", r));
-const PORTA = script.address().port;
-const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}'`).toString().trim();
-
 (async () => {
   execSync("npx supabase db reset", { stdio: "ignore" });
   await adm.auth.admin.createUser({ email: "davi@teste.legitt", password: "senha-do-davi-123", email_confirm: true, user_metadata: { nome: "Davi Lacerda" } });
@@ -68,6 +48,8 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   const nav = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
   const erros = [];
   const ctx = await nav.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  const abertos = [];
+  await ctx.route("https://mail.google.com/**", (r) => { abertos.push(new URL(r.request().url())); return r.fulfill({ contentType: "text/html", body: "ok" }); });
   const p = await ctx.newPage();
   p.on("pageerror", (e) => erros.push(e.message));
   p.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|status of 4\d\d|WebSocket/.test(m.text())) erros.push(m.text()); });
@@ -179,12 +161,13 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   conferir(await p.getByText(linha[2], { exact: true }).first().isVisible(), "o código aparece na tela");
   conferir(linha[3] === "Maria Cliente" && linha[4] === "maria@cliente.teste", "titular e e-mail gravados");
   conferir(sql(`select count(*) from storage.objects where bucket_id='certificados' and name='${id}.jpg'`) === "1", "imagem do novo certificado guardada no portal");
-  conferir(await p.getByText("Google Drive ainda não ligado").isVisible(), "sem Gmail ligado, avisa e não finge que guardou no Drive");
+  conferir(await p.getByLabel("E-mail do cliente").inputValue() === "maria@cliente.teste", "envio ao cliente já vem com o e-mail");
+  conferir(!(await p.getByText(/Google Drive/).count()), "sem Google Drive na tela");
   if (FOTOS) await p.screenshot({ path: `${FOTOS}/fase2-emitido.png` });
   await acessibilidade(p, "certificado emitido");
 
   console.log("\nBaixar o PDF");
-  const [baixado] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Baixar PDF" }).click()]);
+  const [baixado] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Baixar PDF", exact: true }).click()]);
   const pdf = readFileSync(await baixado.path());
   conferir(baixado.suggestedFilename() === `${id}.pdf`, `arquivo se chama ${id}.pdf`);
   conferir(pdf.subarray(0, 5).toString() === "%PDF-" && pdf.includes(Buffer.from(`Certificado de autenticidade ${id}`)), "PDF válido, com o título do aplicativo");
@@ -200,7 +183,7 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   await p.getByRole("dialog", { name: id }).locator("img").waitFor();
   conferir(await p.getByRole("dialog").getByText(linha[2]).isVisible(), "detalhe mostra o código e a imagem guardada");
   await acessibilidade(p, "detalhe do certificado");
-  const [b2] = await Promise.all([p.waitForEvent("download"), p.getByRole("dialog").getByRole("button", { name: "Baixar PDF" }).click()]);
+  const [b2] = await Promise.all([p.waitForEvent("download"), p.getByRole("dialog").getByRole("button", { name: "Baixar PDF", exact: true }).click()]);
   conferir(readFileSync(await b2.path()).subarray(0, 5).toString() === "%PDF-", "PDF baixado de novo a partir do arquivo");
   await p.keyboard.press("Escape");
   await p.getByLabel("Buscar certificado").fill("");
@@ -220,21 +203,44 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   }
   await p.setViewportSize({ width: 1440, height: 900 });
 
-  console.log("\nGmail e Drive (Apps Script de mentira)");
-  sql(`select public.segredo_gravar('legitt_gmail_url', 'http://${GATEWAY}:${PORTA}/exec', ''); select public.segredo_gravar('legitt_gmail_segredo', '${SEGREDO}', '');`);
+  console.log("\nEnvio à mão, com tudo pronto");
   await p.goto(BASE + "#/autenticacoes?id=" + id);
-  await p.getByRole("dialog").getByLabel("Enviar por e-mail").waitFor();
-  conferir(await p.getByRole("dialog").getByLabel("Enviar por e-mail").inputValue() === "maria@cliente.teste", "e-mail do cliente já vem preenchido");
-  await p.getByRole("dialog").getByRole("button", { name: "Enviar e-mail" }).click();
-  await p.getByText("E-mail enviado.").waitFor({ timeout: 20000 });
-  const envio = recebidos.find((r) => r.acao === "enviar");
-  conferir(envio && envio.para === "maria@cliente.teste" && envio.segredo === SEGREDO, "o script recebeu o pedido com o segredo e o e-mail certo");
-  conferir(envio && Buffer.from(envio.anexo.base64, "base64").subarray(0, 5).toString() === "%PDF-" && envio.anexo.nome === `${id}.pdf`, "o PDF vai anexado");
-  conferir(envio && envio.assunto === `Seu certificado Legitt está pronto · ${id}` && /@legitt\.br/.test(envio.texto) && !/whats|telefone/i.test(envio.texto + envio.html), "assunto padrão com o número, contato pelo Instagram, sem WhatsApp nem telefone");
-  conferir(sql(`select enviado_para||'|'||(drive_url is not null) from certificados where id='${id}'`) === "maria@cliente.teste|true", "envio e link do Drive gravados no certificado");
+  const jan = p.getByRole("dialog");
+  await jan.getByLabel("E-mail do cliente").fill("errado");
+  await jan.getByRole("button", { name: "Baixar PDF e abrir o Gmail" }).click();
+  conferir(await jan.getByText("Confira o e-mail do cliente.").isVisible() && !abertos.length, "e-mail errado não abre o Gmail");
+  await jan.getByLabel("E-mail do cliente").fill("maria@cliente.teste");
+  const [pdfBaixado] = await Promise.all([p.waitForEvent("download"), jan.getByRole("button", { name: "Baixar PDF e abrir o Gmail" }).click()]);
+  conferir(pdfBaixado.suggestedFilename() === `${id}.pdf` && readFileSync(await pdfBaixado.path()).subarray(0, 5).toString() === "%PDF-", "um toque baixa o PDF com o número");
+  for (let i = 0; i < 50 && !abertos.length; i++) await p.waitForTimeout(100);
+  const q = abertos[0]?.searchParams;
+  conferir(abertos.length === 1 && q.get("to") === "maria@cliente.teste" && q.get("su") === `Seu certificado Legitt está pronto · ${id}`, "o Gmail abre com destinatário e assunto");
+  conferir(/^Olá, Maria Cliente, /.test(q?.get("body") ?? "") && q.get("body").includes(id) && /@legitt\.br/.test(q.get("body")), "mensagem com nome, número e contato");
+  conferir(sql(`select enviado_em is null from certificados where id='${id}'`) === "t", "abrir o Gmail não marca como enviado");
+  await acessibilidade(p, "envio ao cliente");
+  if (FOTOS) await p.screenshot({ path: `${FOTOS}/envio.png` });
+  await jan.getByRole("button", { name: "Marcar como enviado" }).click();
+  await jan.getByText(/Marcado como enviado para maria/).waitFor();
+  conferir(sql(`select enviado_para from certificados where id='${id}'`) === "maria@cliente.teste", "envio gravado no certificado");
   conferir(sql("select count(*) from registro where acao='certificado.enviar'") === "1", "envio registrado no histórico");
 
-  console.log("\nEmitir com Gmail ligado guarda no Drive sozinho");
+  console.log("\nNo celular: PDF já anexado pelo compartilhar");
+  const cel = await nav.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, storageState: await ctx.storageState() });
+  await cel.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async (d) => { window.__share = { nome: d.files[0].name, tipo: d.files[0].type, texto: d.text }; };
+  });
+  const pc = await cel.newPage();
+  await pc.goto(BASE + "#/autenticacoes?id=" + id);
+  await pc.getByRole("button", { name: "Enviar com o PDF anexado" }).click();
+  await pc.getByText("Confira o destinatário antes de enviar.").waitFor();
+  const comp = await pc.evaluate(() => window.__share);
+  conferir(comp?.nome === `${id}.pdf` && comp.tipo === "application/pdf" && /^Olá, Maria Cliente/.test(comp.texto), "compartilha o PDF e a mensagem");
+  conferir(await pc.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "sem rolagem lateral no celular");
+  if (FOTOS) await pc.screenshot({ path: `${FOTOS}/envio-cel.png` });
+  await cel.close();
+
+  console.log("\nNão autêntico");
   await p.goto(BASE + "#/autenticacoes?novo=1");
   await p.reload();
   await p.getByLabel("Marca", { exact: true }).fill("Nike");
@@ -244,17 +250,15 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   await p.getByRole("button", { name: "costura irregular" }).click();
   await p.getByRole("button", { name: "Gerar certificado" }).last().click();
   await p.getByRole("button", { name: "Emitir agora" }).click();
-  await p.getByText("PDF e fotos guardados no Google Drive").waitFor({ timeout: 20000 });
-  conferir(true, "PDF guardado no Drive logo depois de emitir");
-  await p.getByText("E-mail aceito pelo Gmail para joao@cliente.teste.").waitFor({ timeout: 20000 });
-  conferir(recebidos.filter((r) => r.acao === "enviar" && r.para === "joao@cliente.teste").length === 1, "o e-mail sai sozinho, uma vez só");
+  await p.getByText("Guardado no portal").waitFor({ timeout: 20000 });
+  await p.getByText("Ver a mensagem ou copiar").click();
+  conferir(/irregularidades/.test(await p.locator(".mensagem-pronta__texto").innerText()), "mensagem do não autêntico fala das irregularidades");
   conferir(await p.getByText("Não autêntico não leva código").isVisible(), "não autêntico não mostra código de validação");
   const neg = sql("select id from certificados where origem='portal' and veredito='inautentico'");
   conferir(sql(`select codigo is null and cifra is not null from certificados where id='${neg}'`) === "t", "não autêntico: sem código, com Cifra");
 
   conferir(erros.length === 0, "nenhum erro no console" + (erros.length ? ": " + erros.slice(0, 3).join(" | ") : ""));
   await nav.close();
-  script.close();
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   process.exit(falhas ? 1 : 0);
-})().catch((e) => { console.error(e); script.close(); process.exit(1); });
+})().catch((e) => { console.error(e); process.exit(1); });

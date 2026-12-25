@@ -102,7 +102,7 @@ try {
   console.log("\nDetalhe e PDF");
   await p.goto(BASE + "#/autenticacoes?id=" + a.id);
   await p.getByRole("dialog").locator("img").waitFor();
-  const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("dialog").getByRole("button", { name: "Baixar PDF" }).click()]);
+  const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("dialog").getByRole("button", { name: "Baixar PDF", exact: true }).click()]);
   const pdf = readFileSync(await dl.path());
   conferir(pdf.subarray(0, 5).toString() === "%PDF-", "PDF baixado a partir da imagem da galeria");
   await p.keyboard.press("Escape");

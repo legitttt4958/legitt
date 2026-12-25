@@ -133,7 +133,7 @@ function Formulario({ regras, loja }: { regras: Regras; loja: boolean }) {
             <Campo rotulo="Nome do cliente" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" erro={tocado && !nome.trim() ? "Informe o nome." : null} />
             <Campo rotulo="E-mail para receber o certificado" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" value={email}
               onChange={(e) => setEmail(e.target.value)} erro={(tocado || email.includes("@")) && email.trim() && !EMAIL.test(email.trim()) ? "Este e-mail parece incompleto." : tocado && !email.trim() ? "Obrigatório." : null}
-              ajuda="O certificado chega por este e-mail, pelo Gmail da Legitt." />
+              ajuda="O certificado chega por este e-mail." />
           </div>
         </Secao>
 

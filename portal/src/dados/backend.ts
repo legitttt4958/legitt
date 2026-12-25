@@ -65,14 +65,10 @@ export interface Backend {
   imagemCertificado(id: string): Promise<string | null>;
   emitir(p: PedidoCertificado): Promise<Certificado>;
   enviarImagem(id: string, jpeg: Blob): Promise<void>;
-  /** Envia pelo Gmail. Já enviado: não manda de novo, a menos que "reenviar" seja pedido. */
-  enviarEmail(id: string, email: string, pdfBase64: string, fotos: string[], reenviar?: boolean): Promise<{ para: string; drive_url: string | null; ja_enviado?: boolean }>;
-  arquivarNoDrive(id: string, pdfBase64: string, fotos: string[]): Promise<string | null>;
+  /** O envio é feito à mão; aqui só fica registrado. */
+  marcarEnviado(id: string, para: string): Promise<void>;
   chaveGuardada(): Promise<boolean>;
   guardarChave(chave: string, numero?: string, codigo?: string): Promise<void>;
-  gmailConfigurado(): Promise<boolean>;
-  configurarGmail(url: string, segredo: string): Promise<void>;
-  testarGmail(): Promise<{ para: string }>;
   importarCertificados(lista: unknown[], simular: boolean): Promise<ResultadoImportacao>;
 
   /** Só na demonstração: trocar de pessoa para ver o portal com outra função. */
