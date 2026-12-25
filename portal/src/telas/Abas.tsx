@@ -160,7 +160,7 @@ export function SiteVerificacao() {
   const suspeitas = semana.filter((c) => c.resultado !== "verdadeiro" && c.resultado !== "sem_codigo");
   return (
     <>
-      <CabecaPagina titulo="Site de Verificação" texto="Onde qualquer pessoa confere um certificado ou pede uma autenticação."
+      <CabecaPagina titulo="Site de Verificação" texto="Onde qualquer pessoa confere se um certificado é da Legitt."
         acoes={<><Botao icone="copiar" onClick={() => void copiarLink()}>Copiar link</Botao><a className="botao botao--principal" href={SITE} target="_blank" rel="noreferrer">Abrir o site</a></>} />
       {!dados ? (erro ? <ErroTela texto={erro} tentar={recarregar} /> : <Carregando linhas={2} />) : (
         <>

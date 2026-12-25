@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// Site público (verificação e pedido). Caminhos relativos: funciona em qualquer endereço.
+// Site público (verificação). Caminhos relativos: funciona em qualquer endereço.
 export default defineConfig(({ mode }) => ({
   root: "site",
   envDir: "..",
