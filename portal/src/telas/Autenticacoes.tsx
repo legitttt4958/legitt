@@ -17,7 +17,6 @@ import {
 } from "../certificado/arquivos";
 import { CabecaPagina } from "./Abas";
 import { hojeSP, laudoCabe } from "../certificado/cabe";
-import { linkDoQr } from "../site/endereco";
 import { lerMensagem } from "../certificado/colar";
 import { planilha } from "../certificado/planilha";
 import { EnviarCliente } from "./EnviarCliente";
@@ -421,7 +420,7 @@ export function Emissao({ origem, transferir }: { origem?: OrigemEmissao; transf
       };
       const cert = emitido.current ?? (emitido.current = await api.emitir(dados));
       localStorage.setItem(guardaNome, f.autenticador);
-      const imagem = await imagemEmAlta({ ...paraDesenho(cert, f.fotos), link: linkDoQr(cert) }, cache.current)
+      const imagem = await imagemEmAlta(paraDesenho(cert, f.fotos), cache.current)
         .catch(() => { throw new Error(`O certificado ${cert.id} foi emitido, mas a imagem não foi desenhada. Toque de novo: só a imagem será refeita.`); });
       setResultado({ cert, imagem });
       setConfirmar(false);

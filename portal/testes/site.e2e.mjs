@@ -58,7 +58,7 @@ try {
   conferir(true, "não autêntico é mostrado só com o número");
   await p.goto(`${BASE}#/${cert.id}/${cert.codigo.replaceAll("-", "")}`);
   await p.getByRole("heading", { name: "Certificado verdadeiro" }).waitFor();
-  conferir(true, "link do QR confere sozinho");
+  conferir(true, "link com número e código confere sozinho");
 
   conferir(await p.getByText(/Autenticar minha peça/).count() === 0, "o site só confere, não recebe pedidos");
   conferir(!erros.length, `nenhum erro na página ${erros.join(" | ")}`);

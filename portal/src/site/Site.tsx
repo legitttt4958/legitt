@@ -58,7 +58,7 @@ function Verificar({ numero: n0, codigo: c0 }: { numero: string; codigo: string 
     setIndo(true);
     try { setRes(await consultar(arrumarNumero(n), c)); window.scrollTo(0, 0); } catch (e) { setErro(msg(e)); } finally { setIndo(false); }
   }, []);
-  // veio pelo QR: já confere sozinho
+  // veio com o número no link: já confere sozinho
   const comecou = useRef(false);
   useEffect(() => { if (n0 && !comecou.current) { comecou.current = true; void verificar(n0, c0); } }, [n0, c0, verificar]);
 
