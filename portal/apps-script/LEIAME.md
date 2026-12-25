@@ -45,3 +45,6 @@ O jeito mais fácil é seguir o passo a passo dentro do portal:
   (**Configurar de novo**).
 - Se mudar o script, use **Implantar › Gerenciar implantações › editar › Nova
   versão**, para manter o mesmo endereço.
+  Depois de trocar o script, rode **autorizar** de novo antes de implantar.
+- O envio usa o `GmailApp`: a mensagem aparece em **Enviados** e tem menos chance de
+  cair no spam. Por isso o Google pede acesso ao Gmail na autorização.

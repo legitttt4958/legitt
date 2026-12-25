@@ -29,10 +29,8 @@ function doPost(e) {
       : null;
 
     if (d.acao === 'enviar' || d.acao === 'testar') {
-      MailApp.sendEmail({
-        to: d.para,
-        subject: d.assunto,
-        body: d.texto,
+      // GmailApp envia pela própria caixa do Gmail (fica em Enviados), como um e-mail escrito à mão
+      GmailApp.sendEmail(d.para, d.assunto, d.texto, {
         htmlBody: d.html,
         name: 'Legitt',
         attachments: anexo ? [anexo] : []
@@ -79,6 +77,7 @@ function responder(obj) {
 
 /** Rode uma vez pelo editor (botão Executar) para o Google pedir as permissões. */
 function autorizar() {
+  GmailApp.getAliases();
   MailApp.getRemainingDailyQuota();
   DriveApp.getRootFolder();
 }
