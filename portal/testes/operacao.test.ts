@@ -284,6 +284,23 @@ describe("entrega por e-mail sem repetir", () => {
     expect((await servidor().rpc("reservar_envio", { p_cert: cert, p_reenviar: true })).data).toBe("ok");
   });
 
+  it("apagar o certificado de um pedido já entregue: o pedido volta para a fila e pode sair outro", async () => {
+    const s = await prontaNaFila();
+    await aut.cli.rpc("assumir", { p_sol: s.id });
+    const p = { solicitacao_id: s.id, marca: "Nike", titular: "Cliente Fictício", autenticador: "Davi Lacerda", veredito: "autentico", emissao: "2026-12-25" };
+    const cert = (await aut.cli.rpc("emitir_certificado", { p: { ...p, pedido_id: crypto.randomUUID() } })).data.id as string;
+    await servidor().rpc("reservar_envio", { p_cert: cert, p_reenviar: false });
+    await aut.cli.rpc("marcar_enviado", { p_cert: cert, p_para: "x@y.com" });
+    expect((await ler(s.id)).estado).toBe("entregue");
+    expect((await admin.cli.rpc("apagar_certificado", { p_id: cert })).error).toBeNull();
+    const d = await ler(s.id);
+    expect(d).toMatchObject({ estado: "na_fila", certificado_id: null, entregue_em: null, autenticador_id: null });
+    expect(new Date(d.vence_em).getTime()).toBeGreaterThan(Date.now());
+    expect(sql(`select count(*) from envios where certificado_id = '${cert}'`)).toBe("0");
+    expect((await aut.cli.rpc("assumir", { p_sol: s.id })).error).toBeNull();
+    expect((await aut.cli.rpc("emitir_certificado", { p })).error).toBeNull();
+  });
+
   it("mensagem padrão, editável só pelo administrador, com o nome do cliente", async () => {
     const c = sql("select certificado_id from solicitacoes where certificado_id is not null order by emitida_em desc limit 1");
     const d = (await servidor().rpc("dados_entrega", { p_cert: c })).data;

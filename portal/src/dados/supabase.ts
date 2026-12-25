@@ -2,7 +2,7 @@
 import { createClient, FunctionsHttpError, type SupabaseClient } from "@supabase/supabase-js";
 import { SUPABASE_CHAVE, SUPABASE_URL } from "../config";
 import { ErroPortal, resumoVazio, type Backend } from "./backend";
-import type { ConsultaSite,
+import type { ConsultaSite, CorrecaoCertificado,
   Aviso, Certificado, Cliente, Estado, Etapa, EventoSolicitacao, FotoSolicitacao, Papel, Perfil, Registro, Regras, Resumo, ResultadoBusca,
   ResultadoImportacao, Solicitacao,
 } from "./tipos";
@@ -133,6 +133,12 @@ export function criarBackendSupabase(): Backend {
     const url = await linksDasFotos([...primeira.values()]);
     for (const s of lista) { const c = primeira.get(s.id); s.capa = c ? url(c) ?? null : null; }
   }
+
+  /** Nome da imagem: "<número>.jpg", ou o nome antigo quando o número foi corrigido. */
+  const arquivoDe = async (id: string) => {
+    const c = await chamar<{ arquivo?: string | null } | null>(sb.from("certificados").select("*").eq("id", id).maybeSingle());
+    return c?.arquivo || `${id}.jpg`;
+  };
 
   const api: Backend = {
     demo: false,
@@ -364,7 +370,7 @@ export function criarBackendSupabase(): Backend {
       return chamar<Certificado | null>(sb.from("certificados").select("*").eq("id", id).maybeSingle());
     },
     async imagemCertificado(id) {
-      const { data, error } = await sb.storage.from("certificados").download(`${id}.jpg`);
+      const { data, error } = await sb.storage.from("certificados").download(await arquivoDe(id));
       if (error || !data) {
         // não existe: null; falha de internet: erro, para poder tentar de novo
         const st = Number((error as { status?: number; statusCode?: string } | null)?.status ?? (error as { statusCode?: string } | null)?.statusCode);
@@ -377,8 +383,16 @@ export function criarBackendSupabase(): Backend {
       return chamar<Certificado>(sb.rpc("emitir_certificado", { p }));
     },
     async enviarImagem(id, jpeg) {
-      const { error } = await sb.storage.from("certificados").upload(`${id}.jpg`, jpeg, { contentType: "image/jpeg", upsert: false });
+      const { error } = await sb.storage.from("certificados").upload(await arquivoDe(id), jpeg, { contentType: "image/jpeg", upsert: false });
       if (error) throw traduzir(error);
+    },
+    async corrigirCertificado(id, p: CorrecaoCertificado) {
+      return chamar<Certificado>(sb.rpc("corrigir_certificado", { p_id: id, p }));
+    },
+    async apagarCertificado(id) {
+      const arquivo = await chamar<string>(sb.rpc("apagar_certificado", { p_id: id }));
+      // o certificado já saiu; se a imagem não sair agora, ela fica sem dono e sem link
+      await sb.storage.from("certificados").remove([arquivo]).catch(() => undefined);
     },
     async marcarEnviado(id, para) { await chamar(sb.rpc("marcar_enviado", { p_cert: id, p_para: para })); },
     async chaveGuardada() {

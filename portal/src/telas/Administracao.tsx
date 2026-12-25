@@ -203,6 +203,8 @@ function descrever(r: Registro): string {
     }
     case "certificado.emitir": return "Emitiu um certificado";
     case "certificado.importar": return `Trouxe ${r.alvo ?? "certificados"} do aplicativo antigo`;
+    case "certificado.corrigir": return `Corrigiu os dados do certificado ${r.alvo ?? ""}`;
+    case "certificado.apagar": return `Apagou o certificado ${r.alvo ?? ""}`;
     case "certificado.enviar": return "Marcou o certificado como enviado";
     case "certificado.arquivar": return "Guardou o certificado no Google Drive";
     case "chave.guardar": return "Guardou a chave de assinatura";

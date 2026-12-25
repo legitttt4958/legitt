@@ -642,7 +642,7 @@ const NOME_EVENTO: Record<string, string> = {
   criada: "Solicitação criada", foto: "Foto enviada", foto_removida: "Foto retirada", pagamento: "Pagamento confirmado",
   liberada: "Entrou na fila", assumida: "Assumida", devolvida: "Devolvida para a fila", pedido_fotos: "Fotos pedidas (prazo pausado)",
   retomada: "Prazo retomado", prioridade: "Prioridade mudada", cancelada: "Cancelada", nota: "Observação interna",
-  emitida: "Certificado emitido", entregue: "Entregue por e-mail", envio_falhou: "E-mail não enviado",
+  emitida: "Certificado emitido", reaberta: "Voltou para a fila", entregue: "Entregue por e-mail", envio_falhou: "E-mail não enviado",
 };
 
 function Historico({ s, eventos, recarregar }: { s: Solicitacao; eventos: EventoSolicitacao[]; recarregar: () => void }) {

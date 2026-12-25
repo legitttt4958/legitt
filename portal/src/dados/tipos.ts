@@ -143,6 +143,10 @@ export type Etapa =
 // ---------------------------------------------------------------- Certificados
 export type Veredito = "autentico" | "inautentico";
 
+/** Só vai o que mudou de verdade; número, parecer e código só mudam nos lidos de uma imagem. */
+export type CorrecaoCertificado = Partial<Record<"id" | "codigo" | "marca" | "modelo" | "categoria" | "titular" | "materiais" | "condicao" | "metodo"
+  | "observacoes" | "autenticador" | "colaborador" | "emissao" | "email_cliente", string>> & { veredito?: Veredito; pontos?: string[] };
+
 export type Certificado = {
   id: string;
   versao: number;
@@ -156,6 +160,8 @@ export type Certificado = {
   validade: string | null;
   /** Código de validação impresso. O "não autêntico" não tem. */
   codigo: string | null;
+  /** Nome da imagem guardada, quando não é "<número>.jpg". */
+  arquivo?: string | null;
   sig: string | null;
   cifra: string | null;
   /** Todos os campos do desenho, sem as fotos. */

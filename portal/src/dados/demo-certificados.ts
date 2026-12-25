@@ -1,7 +1,7 @@
 // Certificados da demonstração: fictícios, em memória, com uma chave de
 // demonstração (não é a chave da Legitt). Servem só para a prévia e os testes de tela.
 import { ErroPortal } from "./backend";
-import type { ConsultaSite, Certificado, PedidoCertificado, ResultadoImportacao, Veredito } from "./tipos";
+import type { ConsultaSite, CorrecaoCertificado, Certificado, PedidoCertificado, ResultadoImportacao, Veredito } from "./tipos";
 import { bytesParaHex, codigoDaAssinatura, gerarImagem, hexParaBytes, msgCifra, msgCodigo, novoId } from "../certificado/desenho";
 
 const CHAVE_DEMO = "de".repeat(32);
@@ -89,6 +89,16 @@ export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: (
       await espera();
       if (imagens.has(id) && !imagens.get(id)!.startsWith("data:")) throw new ErroPortal("A imagem deste certificado já foi guardada.");
       imagens.set(id, URL.createObjectURL(jpeg));
+    },
+    async corrigirCertificado(id: string, p: CorrecaoCertificado) {
+      await espera();
+      const c = lista.find((x) => x.id === id)!;
+      Object.assign(c, p, { email_cliente: p.email_cliente || null, dados: { ...c.dados, ...p } });
+      return { ...c };
+    },
+    async apagarCertificado(id: string) {
+      await espera();
+      lista.splice(lista.findIndex((x) => x.id === id), 1);
     },
     async marcarEnviado(id: string, para: string) {
       await espera();

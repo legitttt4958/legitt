@@ -38,7 +38,7 @@ describe("CRM a partir dos certificados", () => {
     expect(data![2].cliente_id).not.toBe(data![0].cliente_id);
     expect(data![3].cliente_id).toBeNull();
     expect(data![0].valor).toBeNull();
-    expect(data![0].validade).toBe("2026-07-10");
+    expect(data!.every((c) => c.validade === null)).toBe(true); // permanente também nos trazidos
   });
 
   it("emissão nova: validade sempre permanente, valor da tabela e cliente ligado", async () => {

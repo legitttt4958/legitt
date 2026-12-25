@@ -72,7 +72,7 @@ try {
   conferir(await p.getByRole("radio", { name: "Autêntico", exact: true }).getAttribute("aria-checked") === "true", "parecer autêntico (faixa verde)");
   conferir(await valor(p, "Marca") === a.marca, `marca: ${await valor(p, "Marca")}`);
   conferir(await valor(p, "Titular") === a.titular, `titular: ${await valor(p, "Titular")}`);
-  conferir(await valor(p, "Emissão") === a.emissao && await valor(p, "Validade") === a.validade, "datas de emissão e validade");
+  conferir(await valor(p, "Emissão") === a.emissao && await p.getByLabel("Validade").count() === 0, "data de emissão lida; validade não é mais perguntada");
   conferir(await p.getByLabel("Autenticador").inputValue() === a.autenticador, "autenticador");
   await p.getByLabel("Modelo", { exact: true }).fill(a.modelo); // conferência: corrige se precisar
   if (FOTOS) await p.screenshot({ path: `${FOTOS}/galeria-conferir.png` });
@@ -117,6 +117,37 @@ try {
   await p.getByRole("heading", { name: "Pronto" }).waitFor();
   conferir(sql("select count(*) from certificados") === "2", "continua com 2 certificados");
 
+  console.log("\nEditar e apagar");
+  const d = p.getByRole("dialog");
+  await p.goto(BASE + "#/autenticacoes?id=" + a.id);
+  await d.locator("img").waitFor();
+  conferir(await d.getByText("Permanente").isVisible(), "validade permanente no trazido");
+  await d.getByRole("button", { name: "Editar dados" }).click();
+  conferir(await d.getByRole("button", { name: "Salvar correção" }).isDisabled(), "sem mudança não há o que salvar");
+  await d.getByLabel("Titular").fill("Nome Corrigido");
+  await d.getByLabel("Número").fill("LGT-2025-CORR01");
+  if (FOTOS) await p.screenshot({ path: `${FOTOS}/editar.png`, fullPage: true });
+  await d.getByRole("button", { name: "Salvar correção" }).click();
+  await p.getByRole("dialog", { name: "LGT-2025-CORR01" }).locator("img").waitFor();
+  conferir(await d.getByText("Nome Corrigido", { exact: true }).isVisible(), "titular e número corrigidos, com a imagem junto");
+  conferir(sql("select titular from certificados where id='LGT-2025-CORR01'") === "Nome Corrigido", "correção gravada no banco");
+  await p.setViewportSize({ width: 375, height: 800 });
+  await d.getByRole("button", { name: "Editar dados" }).click();
+  conferir(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll("[role=dialog] *")].every((e) => e.getBoundingClientRect().right <= innerWidth + 1)), "editar cabe no celular");
+  if (FOTOS) { await d.getByLabel("Número").scrollIntoViewIfNeeded(); await p.screenshot({ path: `${FOTOS}/editar-celular.png` }); }
+  await d.getByRole("button", { name: "Cancelar" }).click();
+  await p.setViewportSize({ width: 1280, height: 900 });
+  await d.getByRole("button", { name: "Apagar", exact: true }).click();
+  if (FOTOS) await p.screenshot({ path: `${FOTOS}/apagar.png` });
+  await d.getByRole("button", { name: "Cancelar" }).click();
+  conferir(sql("select count(*) from certificados") === "2", "cancelar não apaga");
+  await d.getByRole("button", { name: "Apagar", exact: true }).click();
+  await d.getByRole("button", { name: "Apagar de vez" }).click();
+  await d.waitFor({ state: "detached" });
+  conferir(sql("select count(*) from certificados") === "1", "apagado do banco");
+  conferir(sql("select count(*) from storage.objects where bucket_id='certificados'") === "1", "imagem apagada junto");
+  conferir(await p.getByText("LGT-2025-CORR01", { exact: true }).count() === 0, "saiu da lista");
+
   // leitura das imagens antigas reais (só mede; não salva nada)
   if (process.env.ANTIGAS && process.env.GABARITO) {
     console.log("\nLeitura das imagens antigas reais (não salva)");
@@ -131,7 +162,7 @@ try {
       const id = await valor(p, "Número");
       const g = gab[id];
       if (!g) { console.log(`   ${arqs[i]}: ${id} (sem gabarito)`); await p.getByRole("button", { name: "Pular esta imagem" }).click(); continue; }
-      const campos = { "Número": g.id, "Código de validação": g.codigo, "Marca": g.marca, "Titular": g.titular, "Emissão": g.emissao, "Validade": g.validade };
+      const campos = { "Número": g.id, "Código de validação": g.codigo, "Marca": g.marca, "Titular": g.titular, "Emissão": g.emissao };
       const erradas = [];
       for (const [rot, esperado] of Object.entries(campos)) { total++; const v = await valor(p, rot); if (v === esperado) certos++; else erradas.push(`${rot}: "${v}" ≠ "${esperado}"`); }
       const par = await p.getByRole("radio", { name: "Autêntico", exact: true }).getAttribute("aria-checked") === "true"; total++; if (par) certos++; else erradas.push("parecer");

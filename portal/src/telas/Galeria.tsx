@@ -132,7 +132,7 @@ export function TrazerDaGaleria() {
         marca: form.marca.trim(), modelo: form.modelo.trim(), categoria: form.categoria.trim(), materiais: form.materiais.trim(),
         condicao: form.condicao.trim(), titular: form.titular.trim(), metodo: form.metodo.trim(), pontos: form.pontos,
         autenticador: form.autenticador.trim(), colaborador: form.colaborador.trim(), emissao: form.emissao,
-        validade: form.permanente ? "" : form.validade, link: "", marcaDagua: true,
+        validade: "", link: "", marcaDagua: true,
       };
       const r = guardados.current.has(cert.id) ? { novos: [], existentes: [], invalidos: [] } : await api.importarCertificados([cert], false);
       if (r.invalidos.length) throw new Error(`Não deu para salvar: ${r.invalidos[0].motivo}.`);
@@ -233,12 +233,7 @@ export function TrazerDaGaleria() {
                     {[...new Set([...RESPONSAVEIS, form.colaborador].filter(Boolean))].map((n) => <option key={n} value={n}>{n}</option>)}
                   </Selecao>
                   <Campo rotulo="Emissão" type="date" value={form.emissao} onChange={(e) => mudar("emissao", e.target.value)} />
-                  <Campo rotulo="Validade" type="date" value={form.permanente ? "" : form.validade} disabled={form.permanente} onChange={(e) => mudar("validade", e.target.value)} />
                 </div>
-                <label className="linha" style={{ minHeight: 44, cursor: "pointer" }}>
-                  <input type="checkbox" checked={form.permanente} onChange={(e) => mudar("permanente", e.target.checked)} style={{ width: 20, height: 20, accentColor: "#F5F5F2" }} />
-                  <span>Validade permanente</span>
-                </label>
                 {form.pontos.length > 0 && <p className="pequeno secundario">{form.veredito === "inautentico" ? "Irregularidades" : "Pontos verificados"}: {form.pontos.join(", ")}</p>}
                 {problemas.length > 0 && <Faixa tom="atencao">{problemas.join(" ")}</Faixa>}
                 {erro && <Faixa tom="erro">{erro}</Faixa>}

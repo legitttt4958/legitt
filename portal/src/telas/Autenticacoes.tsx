@@ -17,6 +17,7 @@ import {
 } from "../certificado/arquivos";
 import { CabecaPagina } from "./Abas";
 import { hojeSP } from "../certificado/cabe";
+import { ApagarCertificado, EditarCertificado } from "./EditarCertificado";
 import { imagemDoCertificado } from "../certificado/modelo";
 import { lerMensagem } from "../certificado/colar";
 import { planilha } from "../certificado/planilha";
@@ -126,6 +127,7 @@ function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () =>
   }, [api, id, vez]);
   const c = cert.dados;
   const ehEquipe = perfil.papel !== "loja";
+  const [modo, setModo] = useState<"ver" | "editar" | "apagar">("ver");
   const podeTransferir = c?.veredito === "autentico" && (perfil.papel === "admin" || perfil.papel === "autenticador");
 
   // O PDF fica pronto antes do toque: o navegador só deixa abrir o e-mail na hora do clique
@@ -152,7 +154,10 @@ function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () =>
                   : imagem ? <img src={imagem} alt={`Certificado ${c.id}: ${c.marca}, ${NOME_VEREDITO[c.veredito].toLowerCase()}`} />
                     : <Vazio icone="foto" titulo="Imagem não guardada" texto="Os dados do certificado estão guardados, mas a imagem não foi enviada ao aplicativo." />}
               </div>
-              <div className="coluna">
+              {modo === "editar" ? <EditarCertificado cert={c} cancelar={() => setModo("ver")} pronto={(n) => {
+                setModo("ver"); aoMudar();
+                if (n.id === c.id) cert.recarregar(); else location.hash = link("autenticacoes", { id: n.id });
+              }} /> : modo === "apagar" ? <ApagarCertificado cert={c} cancelar={() => setModo("ver")} pronto={() => { aoMudar(); fechar(); }} /> : <div className="coluna">
                 <div className="linha">
                   <Etiqueta tom={c.veredito === "autentico" ? "ok" : "erro"}>{NOME_VEREDITO[c.veredito]}</Etiqueta>
                   {c.origem === "importado" && <Etiqueta tom="neutra" icone={null}>{(c.dados as { fonte?: string } | null)?.fonte === "galeria" ? "Veio da galeria" : "Veio do aplicativo antigo"}</Etiqueta>}
@@ -174,7 +179,13 @@ function DetalheCertificado({ id, fechar, aoMudar }: { id: string; fechar: () =>
                 {podeTransferir && <a className="botao" style={{ alignSelf: "flex-start" }} href={link("autenticacoes", { novo: "1", transferir: c.id })}>Transferir para outro dono</a>}
                 {erroPdf && <Faixa tom="erro">Não foi possível montar o PDF. Feche e abra de novo.</Faixa>}
                 {ehEquipe && (pdf || imagem === null) && <EnviarCliente cert={c} pdf={pdf} aoMarcar={() => { cert.recarregar(); aoMudar(); }} />}
-              </div>
+                {perfil.papel === "admin" && (
+                  <div className="linha">
+                    <Botao onClick={() => setModo("editar")}>Editar dados</Botao>
+                    <Botao variante="perigo" onClick={() => setModo("apagar")}>Apagar</Botao>
+                  </div>
+                )}
+              </div>}
             </div>
           )}
     </Janela>
