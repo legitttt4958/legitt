@@ -93,7 +93,7 @@ function Resultado({ r, numero, outro }: { r: Consulta; numero: string; outro: (
     verdadeiro: "transferido" in r && r.transferido
       ? ["Certificado substituído", "Ele foi emitido pela Legitt, mas a peça passou para outro dono, que recebeu um certificado novo. Peça o certificado atual ao vendedor."]
       : ["Certificado verdadeiro", "Emitido pela Legitt. Confira se os dados abaixo são os mesmos do certificado e da peça."],
-    nao_autentico: ["Peça não autêntica", "A Legitt analisou esta peça e o parecer foi NÃO AUTÊNTICO. Se mostraram este número como prova de que a peça é original, desconfie."],
+    nao_autentico: ["Peça não autêntica", "Este certificado é mesmo da Legitt. Analisamos a peça e o parecer foi NÃO AUTÊNTICO. Se disseram que ela é original, desconfie."],
     nao_confere: ["Certificado não confirmado", "Este número e este código não batem com nenhum certificado da Legitt. Confira se digitou tudo certo. Se estiver igual ao do certificado, desconfie dele."],
     sem_codigo: ["Fale com a Legitt", "Este certificado é antigo e não dá para conferir por aqui. Mande uma foto dele no nosso Instagram."],
   }[r.resultado];

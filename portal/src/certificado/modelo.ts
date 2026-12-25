@@ -13,9 +13,10 @@ const P = 64;
 const LARGURA = IMG_W - P * 2;
 const SELOS = 165; // cifra e QR têm o mesmo tamanho
 
-/** O que o QR abre: o site público, já com o resultado. "Não autêntico" não leva QR. */
+/** O que o QR abre: o site público, já com o resultado. "Não autêntico" não tem código: vai só o número. */
 export function linkDoQr(c: { id: string; veredito?: string; sig?: string | null }): string {
-  const codigo = c.veredito !== "inautentico" && c.sig ? codigoDaAssinatura(hexParaBytes(c.sig)) : "";
+  if (c.veredito === "inautentico") return `${SITE}#/${c.id}`;
+  const codigo = c.sig ? codigoDaAssinatura(hexParaBytes(c.sig)) : "";
   return codigo ? `${SITE}#/${c.id}/${codigo.replace(/-/g, "")}` : "";
 }
 
@@ -182,7 +183,7 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
   // ---- conferência: assinaturas | cifra | QR
   ctx.fillStyle = HAIR; ctx.fillRect(P, y, LARGURA, 1);
   const topo = y + 44;
-  const link = previa ? (negativo ? "" : SITE) : linkDoQr(c);
+  const link = previa ? SITE : linkDoQr(c);
   const rotuloSelo = (t: string, centro: number) => {
     ctx.fillStyle = MUTED; ctx.font = fonte(15);
     textoEspacado(ctx, t, centro, topo + SELOS + 32, 2.4, "center");

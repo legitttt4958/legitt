@@ -16,7 +16,7 @@ it("formato do QR: nível M, máscara válida e as duas cópias iguais", () => {
   expect(m[n - 8][8]).toBe(true);
 });
 
-it("o link leva número e código; não autêntico não tem QR", () => {
+it("o link leva número e código; no não autêntico, só o número", () => {
   expect(linkDoQr({ id: "LGT-2026-EXEMPL", veredito: "autentico", sig: "5a".repeat(32) })).toMatch(/^https:\/\/legittbr\.github\.io\/#\/LGT-2026-EXEMPL\/[A-Z0-9]{12}$/);
-  expect(linkDoQr({ id: "LGT-2026-EXEMPL", veredito: "inautentico", sig: "5a".repeat(32) })).toBe("");
+  expect(linkDoQr({ id: "LGT-2026-EXEMPL", veredito: "inautentico", sig: "5a".repeat(32) })).toBe("https://legittbr.github.io/#/LGT-2026-EXEMPL");
 });
