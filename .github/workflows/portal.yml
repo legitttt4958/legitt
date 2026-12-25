@@ -34,17 +34,18 @@ jobs:
 
       - name: Montar
         working-directory: portal
-        run: npm run build
+        run: npm run build && npm run build:site
 
-      - name: Publicar em main/portal
+      - name: Publicar em main/portal e main/verificar
         run: |
           git fetch origin main
           git worktree add --detach ../site origin/main
-          rm -rf ../site/portal
-          mkdir -p ../site/portal
+          rm -rf ../site/portal ../site/verificar
+          mkdir -p ../site/portal ../site/verificar
           cp -r portal/dist/. ../site/portal/
+          cp -r portal/dist-site/. ../site/verificar/
           cd ../site
-          git add -A portal
+          git add -A portal verificar
           if git diff --cached --quiet; then
             echo "Nada mudou no portal."
             exit 0

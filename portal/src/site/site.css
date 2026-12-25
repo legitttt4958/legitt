@@ -1,0 +1,25 @@
+.site { min-height: 100dvh; display: flex; flex-direction: column; width: min(560px, 100%); margin: 0 auto; padding: 0 18px; }
+.site__topo { padding: 26px 0 8px; }
+.site__topo a { display: inline-flex; padding: 6px 0; }
+.site__corpo { flex: 1; display: flex; flex-direction: column; gap: 18px; padding: 18px 0 36px; }
+.site__chamada { display: flex; flex-direction: column; gap: 8px; padding: 6px 0; }
+.site__chamada h1 { font-size: clamp(26px, 7.4vw, 34px); line-height: 1.18; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
+.site__convite, .site__form { display: flex; flex-direction: column; gap: 14px; }
+.site__pedido { display: flex; justify-content: space-between; align-items: center; min-height: 52px; }
+.site__resultado { display: flex; gap: 14px; padding: 20px; border-radius: var(--raio); border: 1px solid var(--borda); background: var(--cartao); }
+.site__resultado svg { flex: none; margin-top: 1px; }
+.site__resultado h1, .site__resultado h2 { font-size: 21px; line-height: 1.3; font-weight: 600; margin-bottom: 6px; outline: none; }
+.site__resultado p { overflow-wrap: anywhere; }
+.site__resultado--ok { background: var(--ok-fundo); border-color: rgba(61, 208, 122, 0.45); }
+.site__resultado--ok svg, .site__resultado--ok h1, .site__resultado--ok h2 { color: var(--ok); }
+.site__resultado--atencao { background: var(--atencao-fundo); border-color: rgba(224, 176, 74, 0.45); }
+.site__resultado--atencao svg, .site__resultado--atencao h1, .site__resultado--atencao h2 { color: var(--atencao); }
+.site__resultado--erro { background: var(--erro-fundo); border-color: rgba(255, 107, 94, 0.45); }
+.site__resultado--erro svg, .site__resultado--erro h1, .site__resultado--erro h2 { color: var(--erro); }
+.site__dados { margin: 0; }
+.site__dados div { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--borda); }
+.site__dados div:last-child { border-bottom: 0; }
+.site__dados dt { color: var(--texto-2); flex: none; }
+.site__dados dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.site .slots { grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); }
+.site__pe { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; padding: 18px 0 calc(24px + var(--seguro-baixo)); border-top: 1px solid var(--borda); }

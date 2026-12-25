@@ -9,6 +9,9 @@ import { hojeSP } from "../certificado/cabe";
 import { fmtData } from "../certificado/desenho";
 import { ProximaDaFila } from "./Autenticacoes";
 import { somaDe } from "./Gestao";
+import { SITE } from "../site/endereco";
+import { useTorrada } from "../ui/componentes";
+import type { ConsultaSite } from "../dados/tipos";
 import { NovaSolicitacao } from "./NovaSolicitacao";
 import { SolicitacaoDaLoja, SolicitacoesDaLoja } from "./Operacao";
 
@@ -143,11 +146,39 @@ export function PainelOperacional() {
 
 // ------------------------------------------------------------------ Autenticações
 // ------------------------------------------------------------------ Demais abas
+const RESULTADO: Record<ConsultaSite["resultado"], [string, "ok" | "atencao" | "erro"]> = {
+  verdadeiro: ["Verdadeiro", "ok"], nao_autentico: ["Peça não autêntica", "erro"], codigo_errado: ["Código não bate", "erro"],
+  nao_encontrado: ["Número não existe", "erro"], sem_codigo: ["Antigo, sem código", "atencao"],
+};
 export function SiteVerificacao() {
+  const { api } = usePortal();
+  const avisar = useTorrada();
+  const { dados, erro, recarregar } = useCarregar(() => api.consultas(), [api], "consultas");
+  const [mostrar, setMostrar] = useState(50);
+  const copiarLink = () => navigator.clipboard.writeText(SITE).then(() => avisar("Link copiado."), () => avisar("Não deu para copiar.", true));
+  const semana = (dados ?? []).filter((c) => c.quando > new Date(Date.now() - 7 * 86_400_000).toISOString());
+  const suspeitas = semana.filter((c) => c.resultado !== "verdadeiro" && c.resultado !== "sem_codigo");
   return (
     <>
-      <CabecaPagina titulo="Site de Verificação" texto="A página pública onde qualquer pessoa confere um certificado." />
-      <Vazio icone="escudo" titulo="Ainda não está no ar" texto="Quando a página pública for publicada, as consultas aparecem aqui." />
+      <CabecaPagina titulo="Site de Verificação" texto="Onde qualquer pessoa confere um certificado ou pede uma autenticação."
+        acoes={<><Botao icone="copiar" onClick={() => void copiarLink()}>Copiar link</Botao><a className="botao botao--principal" href={SITE} target="_blank" rel="noreferrer">Abrir o site</a></>} />
+      {!dados ? (erro ? <ErroTela texto={erro} tentar={recarregar} /> : <Carregando linhas={2} />) : (
+        <>
+          <div className="resumos">
+            <Resumo rotulo="Consultas em 7 dias" valor={semana.length} rodape="No site público" />
+            <Resumo rotulo="Verdadeiros" valor={semana.filter((c) => c.resultado === "verdadeiro").length} rodape="Número e código certos" />
+            <Resumo rotulo="Não confirmados" valor={suspeitas.length} rodape="Erro de digitação ou certificado falso" tom={suspeitas.length ? "atencao" : undefined} />
+          </div>
+          {dados.length === 0 ? <Vazio icone="escudo" titulo="Nenhuma consulta ainda" texto="Quando alguém conferir um certificado no site, aparece aqui." /> : (
+            <Tabela rotulo="Consultas" linhas={dados.slice(0, mostrar)} chave={(c) => String(c.id)} colunas={[
+              { titulo: "Número", principal: true, celula: (c) => c.certificado_id ? <a className="mono" href={link("autenticacoes", { id: c.certificado_id })}>{c.numero}</a> : <span className="mono">{c.numero}</span> },
+              { titulo: "Resultado", celula: (c) => <Etiqueta tom={RESULTADO[c.resultado][1]}>{RESULTADO[c.resultado][0]}</Etiqueta> },
+              { titulo: "Quando", celula: (c) => new Date(c.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) },
+            ]} />
+          )}
+          {dados.length > mostrar && <Botao onClick={() => setMostrar((n) => n + 100)}>Mostrar mais ({dados.length - mostrar})</Botao>}
+        </>
+      )}
     </>
   );
 }

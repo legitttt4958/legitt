@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "npm run ocr && vite",
     "build": "npm run ocr && tsc --noEmit -p tsconfig.json && vite build",
+    "build:site": "tsc --noEmit -p tsconfig.json && vite build -c vite.site.config.ts",
     "build:demo": "npm run ocr && tsc --noEmit -p tsconfig.json && vite build --mode demo",
     "preview": "vite preview",
     "checar": "tsc --noEmit -p tsconfig.json",

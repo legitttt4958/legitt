@@ -1,7 +1,7 @@
 // Certificados da demonstração: fictícios, em memória, com uma chave de
 // demonstração (não é a chave da Legitt). Servem só para a prévia e os testes de tela.
 import { ErroPortal } from "./backend";
-import type { Certificado, PedidoCertificado, ResultadoImportacao, Veredito } from "./tipos";
+import type { ConsultaSite, Certificado, PedidoCertificado, ResultadoImportacao, Veredito } from "./tipos";
 import { bytesParaHex, codigoDaAssinatura, gerarImagem, hexParaBytes, msgCifra, msgCodigo, novoId } from "../certificado/desenho";
 
 const CHAVE_DEMO = "de".repeat(32);
@@ -95,6 +95,15 @@ export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: (
       const c = lista.find((x) => x.id === id);
       if (c) Object.assign(c, { enviado_em: new Date().toISOString(), enviado_para: para, email_cliente: para });
       ganchos.entregue?.(id, para);
+    },
+    async consultas(): Promise<ConsultaSite[]> {
+      await pronto; await espera();
+      const h = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+      return [
+        { id: 3, quando: h(12), numero: "LGT-2026-DEMO01", certificado_id: "LGT-2026-DEMO01", resultado: "verdadeiro" },
+        { id: 2, quando: h(95), numero: "LGT-2026-FALSO1", certificado_id: null, resultado: "nao_encontrado" },
+        { id: 1, quando: h(1500), numero: "LGT-2026-DEMO02", certificado_id: "LGT-2026-DEMO02", resultado: "codigo_errado" },
+      ];
     },
     async chaveGuardada() { return ehAdmin() && chave; },
     async guardarChave(k: string) {

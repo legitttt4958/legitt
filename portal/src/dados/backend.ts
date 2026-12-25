@@ -1,7 +1,7 @@
 // Tudo o que as telas pedem aos dados passa por aqui.
 // Duas implementações: Supabase (de verdade) e demonstração (dados fictícios).
 import type {
-  Aviso, Certificado, Cliente, Conferencia, Etapa, EventoSolicitacao, FotoSolicitacao, InfoFoto, NovaSolicitacao, Papel, PedidoCertificado, Perfil,
+  Aviso, Certificado, Cliente, Conferencia, ConsultaSite, Etapa, EventoSolicitacao, FotoSolicitacao, InfoFoto, NovaSolicitacao, Papel, PedidoCertificado, Perfil,
   Registro, Regras, Resumo, ResultadoBusca, ResultadoImportacao, Solicitacao, Veredito,
 } from "./tipos";
 
@@ -67,6 +67,8 @@ export interface Backend {
   enviarImagem(id: string, jpeg: Blob): Promise<void>;
   /** O envio é feito à mão; aqui só fica registrado. */
   marcarEnviado(id: string, para: string): Promise<void>;
+  /** Consultas do site público, as mais recentes primeiro. */
+  consultas(): Promise<ConsultaSite[]>;
   chaveGuardada(): Promise<boolean>;
   guardarChave(chave: string, numero?: string, codigo?: string): Promise<void>;
   importarCertificados(lista: unknown[], simular: boolean): Promise<ResultadoImportacao>;

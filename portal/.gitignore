@@ -8,3 +8,5 @@ supabase/.branches/
 supabase/functions/.env
 test-results/
 public/ocr/
+dist-site/
+dist-site-local/

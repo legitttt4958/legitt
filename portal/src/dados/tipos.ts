@@ -98,6 +98,9 @@ export type FotoSolicitacao = {
   url: string;
 };
 
+/** Consulta feita por um visitante no site de verificação. */
+export type ConsultaSite = { id: number; quando: string; numero: string; certificado_id: string | null; resultado: "verdadeiro" | "nao_autentico" | "sem_codigo" | "codigo_errado" | "nao_encontrado" };
+
 export type EventoSolicitacao = { id: number; quando: string; quem_nome: string; tipo: string; texto: string };
 
 export type Regras = {

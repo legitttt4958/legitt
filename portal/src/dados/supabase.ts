@@ -2,7 +2,7 @@
 import { createClient, FunctionsHttpError, type SupabaseClient } from "@supabase/supabase-js";
 import { SUPABASE_CHAVE, SUPABASE_URL } from "../config";
 import { ErroPortal, resumoVazio, type Backend } from "./backend";
-import type {
+import type { ConsultaSite,
   Aviso, Certificado, Cliente, Estado, Etapa, EventoSolicitacao, FotoSolicitacao, Papel, Perfil, Registro, Regras, Resumo, ResultadoBusca,
   ResultadoImportacao, Solicitacao,
 } from "./tipos";
@@ -279,6 +279,12 @@ export function criarBackendSupabase(): Backend {
       if (!r?.length) throw new ErroPortal("Sem permissão para isso.");
     },
     async juntarClientes(de, para) { await chamar(sb.rpc("juntar_clientes", { p_de: de, p_para: para })); },
+    async consultas() {
+      const { data, error } = await sb.from("consultas").select("id,quando,numero,certificado_id,resultado").order("quando", { ascending: false }).limit(500);
+      if (error && ["42P01", "PGRST205"].includes(error.code)) throw new ErroPortal("Falta rodar a atualização do banco no Supabase (site público).");
+      if (error) throw traduzir(error);
+      return data as ConsultaSite[];
+    },
     async historico() {
       const ler = (campos: string) => todas<Certificado>((a, b) => sb.from("certificados").select(campos).order("emissao", { ascending: false }).order("id").range(a, b));
       // sem o conteúdo do desenho, que é pesado; banco ainda sem a atualização: lê tudo

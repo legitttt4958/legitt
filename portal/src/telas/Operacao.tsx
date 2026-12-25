@@ -14,6 +14,7 @@ import {
 import { fotosObrigatorias, mensagemPedindoFotos, prepararFoto } from "../operacao/fotos";
 import { Prazo, calcularPrazo, horaCurta, useRelogio } from "../operacao/prazo";
 import { CabecaPagina, EtiquetaEstado } from "./Abas";
+import { linkDoPedido } from "../site/endereco";
 import { Emissao, type OrigemEmissao } from "./Autenticacoes";
 import { MensagemPronta, NovaSolicitacao } from "./NovaSolicitacao";
 
@@ -572,7 +573,7 @@ function FotosDaSolicitacao({ s, fotos, faltam, obrigatorias, regras, recarregar
         ))}
       </div>
       {faltam.length > 0 && equipe && !s.loja && (
-        <MensagemPronta texto={mensagemPedindoFotos(s.cliente_nome, faltam.map((r) => (fotos.some((f) => f.rotulo === r) ? `${r} (a enviada não ficou boa)` : r)))} instagram={s.instagram} email={s.email} />
+        <MensagemPronta texto={mensagemPedindoFotos(s.cliente_nome, faltam.map((r) => (fotos.some((f) => f.rotulo === r) ? `${r} (a enviada não ficou boa)` : r)), porOnde(s))} instagram={s.instagram} email={s.email} />
       )}
     </Cartao>
   );
@@ -638,6 +639,9 @@ function Checklist({ s, conf, setConf, estreito }: { s: Solicitacao; conf: Confe
 }
 
 // ---------------------------------------------------------------- Histórico e observação interna
+/** Pedido do site: o cliente manda as fotos pelo próprio link, sem passar por aqui. */
+const porOnde = (s: Solicitacao) => (s.origem === "publico" ? `Envie por aqui, sem precisar de senha: ${linkDoPedido(s.id)}` : "");
+
 const NOME_EVENTO: Record<string, string> = {
   criada: "Solicitação criada", foto: "Foto enviada", foto_removida: "Foto retirada", pagamento: "Pagamento confirmado",
   liberada: "Entrou na fila", assumida: "Assumida", devolvida: "Devolvida para a fila", pedido_fotos: "Fotos pedidas (prazo pausado)",
@@ -692,7 +696,7 @@ function PedirFotos({ aberta, fechar, s, faltam, confirmar }: { aberta: boolean;
       <textarea id="pedir-texto" className="entrada area" rows={3} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Ex.: foto do zíper de perto, com boa luz" data-foco-inicial />
       {s.loja
         ? <p className="pequeno secundario">A loja vê o pedido na conta dela.</p>
-        : itens.length > 0 && <MensagemPronta texto={mensagemPedindoFotos(s.cliente_nome, itens)} instagram={s.instagram} />}
+        : itens.length > 0 && <MensagemPronta texto={mensagemPedindoFotos(s.cliente_nome, itens, porOnde(s))} instagram={s.instagram} email={s.email} />}
     </Janela>
   );
 }
