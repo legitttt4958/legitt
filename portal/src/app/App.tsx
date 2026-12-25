@@ -1,4 +1,4 @@
-// Portal Legitt: decide o que mostrar conforme a etapa do login
+// Legitt Aplicativo: decide o que mostrar conforme a etapa do login
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CONFIGURADO } from "../config";
 import type { Backend } from "../dados/backend";
@@ -61,7 +61,7 @@ function Portal({ api }: { api: Backend }) {
     : null, [api, etapa, atualizar]);
 
   if (erro && etapa?.tipo !== "portal") return <main className="entrada-pagina"><ErroTela texto={erro} tentar={() => void atualizar()} /></main>;
-  if (!etapa) return <main className="entrada-pagina"><Carregando texto="Abrindo o portal…" /></main>;
+  if (!etapa) return <main className="entrada-pagina"><Carregando texto="Abrindo o aplicativo…" /></main>;
 
   switch (etapa.tipo) {
     case "entrar": return <TelaEntrar api={api} aviso={etapa.aviso} />;

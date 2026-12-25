@@ -1,4 +1,4 @@
-// Casca do portal: topo, abas (computador), barra inferior (celular),
+// Casca do aplicativo: topo, abas (computador), barra inferior (celular),
 // busca geral, avisos e perfil.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Logo } from "../marca/Logo";
@@ -31,7 +31,7 @@ function FaixaDemo() {
     <div className="faixa-topo faixa-topo--demo" role="note">
       <strong>Demonstração · dados fictícios</strong>
       <label className="linha" style={{ gap: 8 }}>
-        <span className="so-leitor">Ver o portal como</span>
+        <span className="so-leitor">Ver o aplicativo como</span>
         <span aria-hidden="true" className="secundario">Ver como</span>
         <select className="entrada" value={perfil.papel ?? "admin"} onChange={(e) => void api.trocarPessoaDemo?.(e.target.value as Papel)}>
           {(["admin", "autenticador", "atendimento", "loja"] as Papel[]).map((p) => <option key={p} value={p}>{NOME_PAPEL[p]}</option>)}
@@ -52,7 +52,7 @@ function FaixaOffline() {
   );
 }
 
-/** Saiu versão nova enquanto o portal estava aberto: oferece atualizar. */
+/** Saiu versão nova enquanto o aplicativo estava aberto: oferece atualizar. */
 function FaixaVersao() {
   const [nova, setNova] = useState(false);
   useEffect(() => {
@@ -69,7 +69,7 @@ function FaixaVersao() {
   if (!nova) return null;
   return (
     <div className="faixa-topo faixa-topo--demo" role="status">
-      Há uma versão nova do portal. Termine o que está fazendo e atualize.
+      Há uma versão nova do aplicativo. Termine o que está fazendo e atualize.
       <Botao tamanho="pequeno" onClick={() => window.location.reload()}>Atualizar</Botao>
     </div>
   );
@@ -257,9 +257,9 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
       <FaixaVersao />
       <header className="topo">
         <div className="topo__linha">
-          <a className="topo__marca" href={link("dashboard")} aria-label="Portal Legitt, início">
+          <a className="topo__marca" href={link("dashboard")} aria-label="Legitt Aplicativo, início">
             <Logo altura={22} rotulo="legitt" />
-            <span className="topo__titulo so-computador">Portal do Autenticador</span>
+            <span className="topo__titulo so-computador">Aplicativo</span>
           </a>
           <button className="topo__busca so-computador" onClick={() => setBusca(true)}>
             <Icone nome="busca" tamanho={18} />
@@ -273,7 +273,7 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
             <span className="so-computador"><MenuPerfil /></span>
           </div>
         </div>
-        <nav className="abas so-computador" aria-label="Abas do portal">
+        <nav className="abas so-computador" aria-label="Abas do aplicativo">
           <ul className="abas__lista">
             {minhas.map((a) => (
               <li key={a.id} style={{ display: "flex" }}>
@@ -340,7 +340,7 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
               <Icone nome={a.icone} /> {a.nome} <span className="seta"><Icone nome="seta" tamanho={16} /></span>
             </a>
           ))}
-          <button className="mais-item" onClick={() => { setMais(false); void api.sair().then(() => avisar("Você saiu do portal.")); }}>
+          <button className="mais-item" onClick={() => { setMais(false); void api.sair().then(() => avisar("Você saiu do aplicativo.")); }}>
             <Icone nome="sair" /> Sair
           </button>
         </nav>

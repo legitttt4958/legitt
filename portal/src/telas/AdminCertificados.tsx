@@ -1,5 +1,5 @@
 // Administração dos certificados: chave de assinatura, e-mail de entrega e a
-// importação dos certificados do aplicativo atual (pelo backup dele).
+// importação dos certificados do aplicativo antigo (pelo backup dele).
 import { useEffect, useState, type ReactNode } from "react";
 import { usePortal, useCarregar } from "../app/contexto";
 import { Botao, Campo, Carregando, Cartao, ErroTela, Faixa, Etiqueta, useTorrada } from "../ui/componentes";
@@ -60,14 +60,14 @@ export function ChaveAssinatura() {
             : guardada ? <Etiqueta tom="ok">Guardada</Etiqueta> : <Etiqueta tom="atencao">Ainda não guardada</Etiqueta>}
         </div>
       </Cartao>
-      {estado.dados === false && <Faixa>O jeito mais simples é usar <strong>Trazer do aplicativo</strong>: o backup do aplicativo atual já traz a chave e os certificados.</Faixa>}
+      {estado.dados === false && <Faixa>O jeito mais simples é usar <strong>Trazer do aplicativo antigo</strong>: o backup do aplicativo antigo já traz a chave e os certificados.</Faixa>}
       <Cartao>
         <form className="formulario" noValidate onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
           <h3 className="secao-titulo">{guardada ? "Trocar a chave" : "Guardar a chave à mão"}</h3>
           <Passos>
-            <li>No aplicativo atual, abra o <strong>Arquivo de certificados</strong> e toque em <strong>Salvar chave</strong> (letras pequenas, ao lado de "Planilha"). Ele baixa o arquivo <span className="mono">legitt-chave-de-assinatura.txt</span>.</li>
+            <li>No aplicativo antigo, abra o <strong>Arquivo de certificados</strong> e toque em <strong>Salvar chave</strong> (letras pequenas, ao lado de "Planilha"). Ele baixa o arquivo <span className="mono">legitt-chave-de-assinatura.txt</span>.</li>
             <li>Escolha esse arquivo abaixo (ou cole a chave de 64 caracteres).</li>
-            <li>Informe um certificado já emitido com essa chave: o número e o código impressos nele. Assim o portal confere que é a chave certa.</li>
+            <li>Informe um certificado já emitido com essa chave: o número e o código impressos nele. Assim o aplicativo confere que é a chave certa.</li>
           </Passos>
           <label className="botao" style={{ alignSelf: "flex-start" }}>
             <Icone nome="subir" tamanho={18} />Escolher o arquivo da chave
@@ -104,7 +104,7 @@ export function Integracoes() {
     <section className="coluna" aria-labelledby="t-integracoes">
       <div>
         <h2 id="t-integracoes" className="titulo-secao">E-mail de entrega</h2>
-        <p className="subtitulo">Depois de emitir, o portal baixa o PDF e abre o e-mail já preenchido. Você anexa e envia.</p>
+        <p className="subtitulo">Depois de emitir, o aplicativo baixa o PDF e abre o e-mail já preenchido. Você anexa e envia.</p>
       </div>
       <MensagemEntrega />
       <Cartao>
@@ -120,7 +120,7 @@ export function Integracoes() {
 }
 
 // ============================================================================
-// Trazer do aplicativo atual
+// Trazer do aplicativo antigo
 // ============================================================================
 type Etapa = "inicio" | "conferir" | "importando" | "pronto";
 
@@ -208,7 +208,7 @@ export function TrazerDoApp() {
       }
       setSimulacao((s) => (s ? { ...s, novos } : s));
       setEtapa("pronto");
-      avisar(novos.length ? `${novos.length} certificado(s) trazido(s) do aplicativo.` : "Tudo já estava no portal.");
+      avisar(novos.length ? `${novos.length} certificado(s) trazido(s) do aplicativo antigo.` : "Tudo já estava no aplicativo.");
     } catch (e) { setErro((e as Error).message); setEtapa("conferir"); } finally { setOcupado(""); }
   };
 
@@ -216,8 +216,8 @@ export function TrazerDoApp() {
   return (
     <section className="coluna" aria-labelledby="t-trazer">
       <div>
-        <h2 id="t-trazer" className="titulo-secao">Trazer do aplicativo</h2>
-        <p className="subtitulo">Traz os certificados e a chave do aplicativo atual. Nada é apagado do aplicativo, e rodar de novo não duplica nada.</p>
+        <h2 id="t-trazer" className="titulo-secao">Trazer do aplicativo antigo</h2>
+        <p className="subtitulo">Traz os certificados e a chave do aplicativo antigo. Nada é apagado dele, e rodar de novo não duplica nada.</p>
       </div>
 
       {etapa === "inicio" && (
@@ -225,22 +225,22 @@ export function TrazerDoApp() {
           <Cartao>
             <div className="coluna">
               <h3 className="secao-titulo">Deste aparelho</h3>
-              {noAparelho === undefined ? <p className="secundario">Procurando o aplicativo neste aparelho…</p>
+              {noAparelho === undefined ? <p className="secundario">Procurando o aplicativo antigo neste aparelho…</p>
                 : noAparelho ? (
                   <>
-                    <Faixa tom="ok">Encontrei {n} certificado(s) do aplicativo neste aparelho{noAparelho.chaves.principal ? ", e a chave de assinatura" : ""}.</Faixa>
+                    <Faixa tom="ok">Encontrei {n} certificado(s) do aplicativo antigo neste aparelho{noAparelho.chaves.principal ? ", e a chave de assinatura" : ""}.</Faixa>
                     <Botao variante="principal" icone="subir" carregando={ocupado === "aparelho"} style={{ alignSelf: "flex-start" }}
                       onClick={() => void conferir(noAparelho, "aparelho")}>Conferir e trazer</Botao>
                   </>
                 ) : (
                   <>
-                    <p>Não encontrei o aplicativo neste aparelho. Faça assim, no celular onde estão os certificados:</p>
+                    <p>Não encontrei o aplicativo antigo neste aparelho. Faça assim, no celular onde estão os certificados:</p>
                     <Passos>
-                      <li>Abra o aplicativo da Legitt (o ícone da tela inicial).</li>
+                      <li>Abra o aplicativo antigo da Legitt (o ícone da tela inicial).</li>
                       <li>Toque em <strong>Arquivo</strong> e depois em <strong>Levar ao Portal</strong>.</li>
-                      <li>O portal abre dentro do aplicativo. Entre com seu e-mail e senha e volte aqui, em <strong>Administração › Trazer do aplicativo</strong>.</li>
+                      <li>O aplicativo novo abre dentro do antigo. Entre com seu e-mail e senha e volte aqui, em <strong>Administração › Trazer do aplicativo antigo</strong>.</li>
                     </Passos>
-                    <p className="pequeno secundario">No iPhone, cada ícone da tela inicial guarda os dados separados. Por isso o portal precisa ser aberto pelo próprio aplicativo.</p>
+                    <p className="pequeno secundario">No iPhone, cada ícone da tela inicial guarda os dados separados. Por isso o aplicativo novo precisa ser aberto pelo antigo.</p>
                   </>
                 )}
             </div>
@@ -250,7 +250,7 @@ export function TrazerDoApp() {
           <Cartao>
             <div className="coluna">
               <h3 className="secao-titulo">Da galeria de fotos</h3>
-              <p>Tem certificados antigos só como imagem (foto ou captura de tela)? Escolha as imagens na galeria: o portal lê cada uma e você confere antes de salvar.</p>
+              <p>Tem certificados antigos só como imagem (foto ou captura de tela)? Escolha as imagens na galeria: o aplicativo lê cada uma e você confere antes de salvar.</p>
               <a className="botao" href="#/autenticacoes?galeria=1" style={{ alignSelf: "flex-start" }}><Icone nome="foto" tamanho={18} />Trazer da galeria</a>
             </div>
           </Cartao>
@@ -261,7 +261,7 @@ export function TrazerDoApp() {
               <form className="formulario" noValidate onSubmit={(e) => { e.preventDefault(); void abrirArquivo(); }}>
                 <h3 className="secao-titulo">Pelo arquivo de backup</h3>
                 <Passos>
-                  <li>No aplicativo atual, abra o <strong>Arquivo de certificados</strong>. Mais abaixo, em <strong>Sincronização entre aparelhos e backup</strong>, toque em <strong>Baixar backup completo</strong> e crie uma senha.</li>
+                  <li>No aplicativo antigo, abra o <strong>Arquivo de certificados</strong>. Mais abaixo, em <strong>Sincronização entre aparelhos e backup</strong>, toque em <strong>Baixar backup completo</strong> e crie uma senha.</li>
                   <li>O arquivo <span className="mono">legitt-backup-…json</span> vai para a pasta de downloads (no iPhone, no app <strong>Arquivos</strong>, não na galeria de fotos).</li>
                   <li>Escolha esse arquivo aqui e digite a mesma senha.</li>
                 </Passos>
@@ -284,9 +284,9 @@ export function TrazerDoApp() {
             <h3 className="secao-titulo">Conferência antes de gravar</h3>
             <ul className="lista-conferencia">
               <li><strong>{simulacao.novos.length}</strong> certificado(s) novo(s) para trazer</li>
-              <li><strong>{simulacao.existentes.length}</strong> já estão no portal (ficam como estão)</li>
+              <li><strong>{simulacao.existentes.length}</strong> já estão no aplicativo (ficam como estão)</li>
               {simulacao.invalidos.length > 0 && <li><strong>{simulacao.invalidos.length}</strong> com problema, não serão trazidos: {simulacao.invalidos.map((x) => x.id || "sem número").join(", ")}</li>}
-              <li>Chave de assinatura: {chaveJa ? "já guardada no portal (não muda)" : fonte.chaves.principal ? "será guardada no cofre do servidor" : (fonte.origem === "aparelho" ? "não está neste aparelho" : "não veio no backup")}</li>
+              <li>Chave de assinatura: {chaveJa ? "já guardada no aplicativo (não muda)" : fonte.chaves.principal ? "será guardada no cofre do servidor" : (fonte.origem === "aparelho" ? "não está neste aparelho" : "não veio no backup")}</li>
             </ul>
             {erro && <Faixa tom="erro">{erro}</Faixa>}
             <div className="linha">
@@ -311,11 +311,11 @@ export function TrazerDoApp() {
               <>
                 <Faixa tom="ok">{simulacao?.novos.length
                   ? `${simulacao.novos.length} certificado(s) trazido(s). Eles já aparecem em Autenticações.`
-                  : "Nada novo para trazer: tudo já estava no portal. As imagens que faltavam foram conferidas."}</Faixa>
+                  : "Nada novo para trazer: tudo já estava no aplicativo. As imagens que faltavam foram conferidas."}</Faixa>
                 {progresso.falhas.length > 0 && <Faixa tom="atencao">Não deu para guardar a imagem de {progresso.falhas.join(", ")}. Rode a importação de novo para tentar outra vez: nada será duplicado.</Faixa>}
                 <div className="linha">
                   <a className="botao" href="#/autenticacoes">Ver em Autenticações</a>
-                  {fonte?.origem === "aparelho" && <a className="botao" href="../">Voltar ao aplicativo</a>}
+                  {fonte?.origem === "aparelho" && <a className="botao" href="../">Voltar ao aplicativo antigo</a>}
                 </div>
               </>
             )}
@@ -351,7 +351,7 @@ function MensagemEntrega() {
     <Cartao>
       <form className="coluna" noValidate onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
         <h3 className="secao-titulo">Mensagem do e-mail de entrega</h3>
-        <p className="pequeno secundario">Aparece pronta na hora de enviar. Use <strong>{"{nome do cliente}"}</strong> e <strong>{"{número}"}</strong>: o portal troca pelo nome e pelo número do certificado.</p>
+        <p className="pequeno secundario">Aparece pronta na hora de enviar. Use <strong>{"{nome do cliente}"}</strong> e <strong>{"{número}"}</strong>: o aplicativo troca pelo nome e pelo número do certificado.</p>
         <Campo rotulo="Assunto" value={assunto} maxLength={150} onChange={(e) => setAssunto(e.target.value)} />
         <div className="campo">
           <label className="campo__rotulo" htmlFor="msg-entrega">Mensagem</label>

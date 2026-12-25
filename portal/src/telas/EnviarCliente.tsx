@@ -77,7 +77,7 @@ export function EnviarCliente({ cert, pdf, cliente, aoMarcar }: { cert: Certific
         : <Botao variante="principal" largo icone="email" onClick={abrirGmail}>{pdf ? "Baixar PDF e abrir o Gmail" : "Abrir o Gmail"}</Botao>}
       <p className="pequeno secundario">{celular
         ? "Escolha o Gmail. O e-mail do cliente já fica copiado: é só colar em \"Para\"."
-        : !pdf ? "A imagem deste certificado não está no portal: anexe o PDF que você tem e marque como enviado." : "O e-mail abre preenchido. Arraste o PDF baixado para dentro dele e envie."}</p>
+        : !pdf ? "A imagem deste certificado não está no aplicativo: anexe o PDF que você tem e marque como enviado." : "O e-mail abre preenchido. Arraste o PDF baixado para dentro dele e envie."}</p>
       {aberto && <Faixa tom="ok">{aberto === "gmail" ? `Anexe o ${cert.id}.pdf${pdf ? " (está nos downloads)" : ""} e envie.` : "Confira o destinatário antes de enviar."} Depois, toque em Marcar como enviado.</Faixa>}
       <div ref={confirmar} className="coluna"><Botao variante={aberto ? "principal" : "secundario"} icone="certo" carregando={marcando} onClick={() => void marcar()}>Marcar como enviado</Botao></div>
       {falha && <Faixa tom="erro">{falha}</Faixa>}

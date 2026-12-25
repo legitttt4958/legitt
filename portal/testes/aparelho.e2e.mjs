@@ -85,10 +85,10 @@ try {
   await p.getByLabel("Senha").fill("senha-do-davi-123");
   await p.getByRole("button", { name: "Entrar" }).click();
   await p.waitForTimeout(1500);
-  if (!/secao=trazer/.test(p.url()) || !(await p.getByRole("tab", { name: "Trazer do aplicativo", selected: true }).count())) {
+  if (!/secao=trazer/.test(p.url()) || !(await p.getByRole("tab", { name: "Trazer do aplicativo antigo", selected: true }).count())) {
     await p.goto(BASE + "portal/#/administracao?secao=trazer");
   }
-  await p.getByText("Encontrei 2 certificado(s) do aplicativo neste aparelho, e a chave de assinatura.").waitFor({ timeout: 15000 });
+  await p.getByText("Encontrei 2 certificado(s) do aplicativo antigo neste aparelho, e a chave de assinatura.").waitFor({ timeout: 15000 });
   conferir(true, "portal acha os 2 certificados e a chave do aplicativo, sem arquivo");
   if (FOTOS) await p.screenshot({ path: `${FOTOS}/aparelho-encontrei.png` });
   await p.getByRole("button", { name: "Conferir e trazer" }).click();
@@ -120,7 +120,7 @@ try {
   await q.getByRole("button", { name: "Entrar" }).click();
   await q.getByRole("heading", { name: /Olá, Davi/ }).waitFor();
   await q.goto(BASE + "portal/#/administracao?secao=trazer");
-  await q.getByText("Não encontrei o aplicativo neste aparelho.").waitFor();
+  await q.getByText("Não encontrei o aplicativo antigo neste aparelho.").waitFor();
   conferir(true, "sem o aplicativo, explica como abrir o portal pelo aplicativo");
   conferir(!(await q.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === "legitt"))), "e não cria nada no aparelho");
   if (FOTOS) await q.screenshot({ path: `${FOTOS}/aparelho-nao-encontrei.png` });

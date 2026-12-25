@@ -39,7 +39,7 @@ async function acessibilidade(p, nome) {
   console.log("\nEntrada só com e-mail e senha (administrador)");
   const p = await nova();
   await p.goto(BASE);
-  await p.getByRole("heading", { name: "Portal do Autenticador" }).waitFor();
+  await p.getByRole("heading", { name: "Legitt Aplicativo" }).waitFor();
   conferir(await p.getByText("O que não é legítimo, não passa.").isVisible(), "slogan aparece na entrada");
   await acessibilidade(p, "tela de entrada");
   await p.getByLabel("E-mail").fill("dono@teste.legitt");
@@ -53,7 +53,7 @@ async function acessibilidade(p, nome) {
   conferir(true, "administrador entra direto com e-mail e senha, sem código do celular");
   const abas = await p.locator(".abas .aba").allInnerTexts();
   conferir(abas.length === 9 && abas[1].startsWith("Fila"), `administrador vê as 9 abas (${abas.map((a) => a.split("\n")[0]).join(", ")})`);
-  conferir(await p.locator(".topo__titulo").innerText() === "Portal do Autenticador", "topo mostra Portal do Autenticador");
+  conferir(await p.locator(".topo__titulo").innerText() === "Aplicativo", "topo mostra Aplicativo");
   await acessibilidade(p, "dashboard");
   if (FOTOS) await p.screenshot({ path: `${FOTOS}/portal-fase1-dashboard.png` });
 
@@ -168,11 +168,11 @@ async function acessibilidade(p, nome) {
   console.log("\nSair e entrar de novo");
   await p.getByRole("button", { name: /Seu perfil/ }).click();
   await p.getByRole("button", { name: "Sair" }).click();
-  await p.getByRole("heading", { name: "Portal do Autenticador" }).waitFor();
+  await p.getByRole("heading", { name: "Legitt Aplicativo" }).waitFor();
   await p.getByLabel("E-mail").fill("dono@teste.legitt");
   await p.getByLabel("Senha").fill("senha-do-dono-123");
   await p.getByRole("button", { name: "Entrar" }).click();
-  await p.getByRole("navigation", { name: "Abas do portal" }).waitFor({ timeout: 8000 }).catch(async () => { console.log("TELA:", (await p.locator("body").innerText()).slice(0, 600)); throw new Error("não entrou"); });
+  await p.getByRole("navigation", { name: "Abas do aplicativo" }).waitFor({ timeout: 8000 }).catch(async () => { console.log("TELA:", (await p.locator("body").innerText()).slice(0, 600)); throw new Error("não entrou"); });
   conferir(true, "novo acesso entra só com e-mail e senha");
 
   console.log("\nSem internet");

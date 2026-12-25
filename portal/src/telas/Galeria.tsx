@@ -1,5 +1,5 @@
 // Trazer certificados antigos a partir das IMAGENS da galeria do celular.
-// O portal lê cada imagem sozinho (no próprio aparelho), a pessoa confere e salva.
+// O aplicativo lê cada imagem sozinho (no próprio aparelho), a pessoa confere e salva.
 // A imagem original vira a imagem guardada do certificado; nada é redesenhado.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePortal } from "../app/contexto";
@@ -82,7 +82,7 @@ export function TrazerDaGaleria() {
     setErro(null);
   }, [item]);
 
-  // número já existe no portal?
+  // número já existe no aplicativo?
   useEffect(() => {
     setExiste(false);
     if (!ID_VALIDO.test(form.id)) return;
@@ -115,7 +115,7 @@ export function TrazerDaGaleria() {
     form.veredito === "autentico" && !COD.test(form.codigo) && "Informe o código de validação (XXXX-XXXX-XXXX).",
     !form.marca.trim() && "Informe a marca.",
     !form.emissao && "Informe a data de emissão.",
-    existe && "Este número já está no portal.",
+    existe && "Este número já está no aplicativo.",
   ].filter(Boolean) as string[];
 
   // já salvos nesta visita: tentar de novo envia só a imagem
@@ -136,12 +136,12 @@ export function TrazerDaGaleria() {
       };
       const r = guardados.current.has(cert.id) ? { novos: [], existentes: [], invalidos: [] } : await api.importarCertificados([cert], false);
       if (r.invalidos.length) throw new Error(`Não deu para salvar: ${r.invalidos[0].motivo}.`);
-      if (r.existentes.length) { setExiste(true); throw new Error("Este número já está no portal. Pule esta imagem."); }
+      if (r.existentes.length) { setExiste(true); throw new Error("Este número já está no aplicativo. Pule esta imagem."); }
       guardados.current.add(cert.id);
       try { await api.enviarImagem(cert.id, blob); }
       catch (e) { if (!/já foi guardada/.test((e as Error).message)) throw new Error("O certificado foi salvo, mas a imagem não. Toque em Salvar de novo para enviar a imagem."); }
       mudarItem(item.chave, { situacao: "salvo", id: cert.id });
-      avisar(`${cert.id} trazido para o portal.`);
+      avisar(`${cert.id} trazido para o aplicativo.`);
       irParaProxima();
     } catch (e) {
       setErro((e as Error).message);
@@ -156,7 +156,7 @@ export function TrazerDaGaleria() {
 
   return (
     <>
-      <CabecaPagina titulo="Trazer da galeria" texto="Certificados antigos que você tem só como imagem. O portal lê cada imagem, você confere e salva."
+      <CabecaPagina titulo="Trazer da galeria" texto="Certificados antigos que você tem só como imagem. O aplicativo lê cada imagem, você confere e salva."
         acoes={<a className="botao" href={link("autenticacoes")}><Icone nome="voltar" tamanho={18} />Voltar</a>} />
 
       {itens.length === 0 && (
@@ -164,7 +164,7 @@ export function TrazerDaGaleria() {
           <div className="coluna">
             <ol className="passos">
               <li>Toque em <strong>Escolher imagens</strong> e escolha na galeria os certificados antigos. Pode escolher vários de uma vez.</li>
-              <li>O portal lê cada imagem sozinho: número, código, marca, titular e datas. A leitura acontece neste aparelho; a imagem não vai para ninguém além do portal.</li>
+              <li>O aplicativo lê cada imagem sozinho: número, código, marca, titular e datas. A leitura acontece neste aparelho; a imagem não vai para ninguém além do aplicativo.</li>
               <li>Você confere, corrige o que precisar e toca em <strong>Salvar</strong>. A imagem fica guardada como o certificado.</li>
             </ol>
             <EscolherImagens escolher={escolher} principal texto="Escolher imagens" />
@@ -198,7 +198,7 @@ export function TrazerDaGaleria() {
                 {item.aviso ? <Faixa tom="atencao">{item.aviso}</Faixa> : <Faixa tom="ok">Lido automaticamente. Confira cada campo com a imagem antes de salvar.</Faixa>}
                 <div className="grade-2">
                   <Campo rotulo="Número" value={form.id} onChange={(e) => mudar("id", e.target.value.toUpperCase().trim())} autoComplete="off" className="mono"
-                    erro={existe ? "Este número já está no portal." : null} />
+                    erro={existe ? "Este número já está no aplicativo." : null} />
                   <div className="campo">
                     <span className="campo__rotulo" id="rot-parecer">Parecer</span>
                     <div className="chips" role="radiogroup" aria-labelledby="rot-parecer">

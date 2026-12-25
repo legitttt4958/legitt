@@ -47,7 +47,7 @@ export function TelaEntrar({ api, aviso }: { api: Backend; aviso?: string }) {
     void enviar(() => api.entrar(email, senha));
   };
   return (
-    <Moldura titulo="Portal do Autenticador" texto="Entre com o e-mail e a senha do seu convite.">
+    <Moldura titulo="Legitt Aplicativo" texto="Entre com o e-mail e a senha do seu convite.">
       {aviso && <Faixa tom="atencao">{aviso}</Faixa>}
       {api.demo && <Faixa>Demonstração: entre com qualquer e-mail e qualquer senha.</Faixa>}
       <form className="formulario" onSubmit={enviarForm} noValidate>
@@ -73,7 +73,7 @@ export function TelaDefinirSenha({ api, motivo, aoConcluir }: { api: Backend; mo
   return (
     <Moldura
       titulo={motivo === "convite" ? "Crie sua senha" : "Crie uma senha nova"}
-      texto={motivo === "convite" ? "Bem-vindo ao Portal Legitt. Escolha uma senha para entrar daqui em diante." : "Escolha a nova senha de acesso ao portal."}
+      texto={motivo === "convite" ? "Bem-vindo ao aplicativo da Legitt. Escolha uma senha para entrar daqui em diante." : "Escolha a nova senha de acesso ao aplicativo."}
     >
       <form className="formulario" noValidate onSubmit={(e) => { e.preventDefault(); void enviar(async () => { await api.definirSenha(senha); aoConcluir(); }); }}>
         <Campo rotulo="Senha nova" type="password" autoComplete="new-password" value={senha} onChange={(e) => setSenha(e.target.value)}
@@ -92,7 +92,7 @@ export function TelaSemFuncao({ perfil, aoSair }: { perfil: Perfil; aoSair: () =
     <Moldura titulo="Acesso ainda não liberado"
       texto={perfil.papel && !perfil.ativo
         ? `Seu acesso como ${NOME_PAPEL[perfil.papel].toLowerCase()} está desativado.`
-        : "Sua conta existe, mas ainda não tem uma função no portal."}>
+        : "Sua conta existe, mas ainda não tem uma função no aplicativo."}>
       <Faixa>Fale com um administrador da Legitt para liberar o acesso. Conta: {perfil.email || "sem e-mail"}.</Faixa>
       <Botao largo onClick={aoSair} icone="sair">Sair</Botao>
     </Moldura>
@@ -101,7 +101,7 @@ export function TelaSemFuncao({ perfil, aoSair }: { perfil: Perfil; aoSair: () =
 
 export function TelaNaoConfigurado() {
   return (
-    <Moldura titulo="Portal ainda não conectado" texto="Falta ligar o portal ao banco de dados da Legitt.">
+    <Moldura titulo="Aplicativo ainda não conectado" texto="Falta ligar o aplicativo ao banco de dados da Legitt.">
       <Faixa tom="atencao">O endereço e a chave pública do Supabase ainda não foram informados nesta versão.</Faixa>
       <p className="pequeno secundario">Dúvidas: @{INSTAGRAM} no Instagram.</p>
     </Moldura>

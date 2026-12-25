@@ -282,7 +282,7 @@ export function criarBackendSupabase(): Backend {
     async historico() {
       const ler = (campos: string) => todas<Certificado>((a, b) => sb.from("certificados").select(campos).order("emissao", { ascending: false }).order("id").range(a, b));
       // sem o conteúdo do desenho, que é pesado; banco ainda sem a atualização: lê tudo
-      return ler("id,veredito,marca,modelo,categoria,titular,autenticador,emissao,origem,loja_id,cliente_id,valor,email_cliente,enviado_em,enviado_para,emitido_por,criado_em")
+      return ler("id,codigo,veredito,marca,modelo,categoria,titular,autenticador,emissao,origem,loja_id,cliente_id,valor,email_cliente,enviado_em,enviado_para,emitido_por,criado_em")
         .catch((e) => { if (e instanceof ErroPortal && /internet|sessão/.test(e.message)) throw e; return ler("*"); });
     },
     async definirValor(cert, valor) { await chamar(sb.rpc("definir_valor", { p_cert: cert, p_valor: valor })); },

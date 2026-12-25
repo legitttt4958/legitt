@@ -191,7 +191,7 @@ export function Desempenho() {
   );
   return (
     <>
-      <CabecaPagina titulo="Desempenho" texto={admin ? "Todos os certificados do painel, inclusive os trazidos do aplicativo." : "Os seus certificados."} />
+      <CabecaPagina titulo="Desempenho" texto={admin ? "Todos os certificados do painel, inclusive os trazidos do aplicativo antigo." : "Os seus certificados."} />
       {filtro}
       {erro && !dados ? <ErroTela texto={erro} tentar={recarregar} /> : !dados ? <Carregando linhas={3} />
         : l.length === 0 ? <Vazio icone="grafico" titulo="Nenhum certificado no período" /> : <>

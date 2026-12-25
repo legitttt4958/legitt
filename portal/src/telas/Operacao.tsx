@@ -604,7 +604,7 @@ function Checklist({ s, conf, setConf, estreito }: { s: Solicitacao; conf: Confe
         <h2 className="secao-titulo">Checklist {s.marca && PRESETS[s.marca] ? `· ${s.marca}` : ""}</h2>
         <span className="pequeno secundario">{pontos.length} de {itens.length} conferidos</span>
       </div>
-      <p className="pequeno secundario">Marque o que você já conferiu nas fotos. O parecer é seu: o portal não sugere resultado.</p>
+      <p className="pequeno secundario">Marque o que você já conferiu nas fotos. O parecer é seu: o aplicativo não sugere resultado.</p>
       {estreito ? (
         <div className="checklist-passos">
           <span className="pequeno secundario">Passo {Math.min(passo, itens.length) + 1} de {itens.length + 1}{passo < itens.length && DESTAQUES.includes(itens[passo]) ? " · essencial" : ""}</span>
@@ -691,7 +691,7 @@ function PedirFotos({ aberta, fechar, s, faltam, confirmar }: { aberta: boolean;
       <label className="rotulo" htmlFor="pedir-texto">O que falta</label>
       <textarea id="pedir-texto" className="entrada area" rows={3} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Ex.: foto do zíper de perto, com boa luz" data-foco-inicial />
       {s.loja
-        ? <p className="pequeno secundario">A loja vê o pedido no portal dela.</p>
+        ? <p className="pequeno secundario">A loja vê o pedido na conta dela.</p>
         : itens.length > 0 && <MensagemPronta texto={mensagemPedindoFotos(s.cliente_nome, itens)} instagram={s.instagram} />}
     </Janela>
   );

@@ -125,9 +125,9 @@ async function backup(conteudo, senha) {
   await p.getByRole("button", { name: "Abrir e conferir" }).click();
   await p.getByText("Conferência antes de gravar").waitFor();
   const resumo2 = await p.locator(".lista-conferencia").innerText();
-  conferir(/0\s+certificado\(s\) novo/.test(resumo2) && /3\s+já estão no portal/.test(resumo2) && /já guardada/.test(resumo2), "segunda vez: 0 novos, 3 já no portal, chave não muda");
+  conferir(/0\s+certificado\(s\) novo/.test(resumo2) && /3\s+já estão no aplicativo/.test(resumo2) && /já guardada/.test(resumo2), "segunda vez: 0 novos, 3 já no portal, chave não muda");
   await p.getByRole("button", { name: "Só conferir as imagens" }).click();
-  await p.getByText("Nada novo para trazer: tudo já estava no portal.", { exact: false }).waitFor({ timeout: 60000 });
+  await p.getByText("Nada novo para trazer: tudo já estava no aplicativo.", { exact: false }).waitFor({ timeout: 60000 });
   conferir(sql("select count(*) from certificados") === "3" && sql("select count(*) from storage.objects where bucket_id='certificados'") === "3", "continua com 3 certificados e 3 imagens");
 
   console.log("\nEmitir um certificado novo");
@@ -152,7 +152,7 @@ async function backup(conteudo, senha) {
   conferir(await p.locator(".previa-confirmar").isVisible(), "a confirmação mostra a prévia antes de emitir");
   await p.getByRole("button", { name: "Emitir agora" }).click();
   await p.getByRole("heading", { name: "Certificado emitido" }).waitFor({ timeout: 20000 });
-  await p.getByText("Guardado no portal").waitFor({ timeout: 20000 });
+  await p.getByText("Guardado no aplicativo").waitFor({ timeout: 20000 });
   const id = sql("select id from certificados where origem='portal'");
   const linha = sql(`select sig||'|'||cifra||'|'||codigo||'|'||titular||'|'||coalesce(email_cliente,'') from certificados where id='${id}'`).split("|");
   conferir(/^LGT-2026-[A-Z2-9]{6}$/.test(id), `número no formato do aplicativo (${id})`);
@@ -250,7 +250,7 @@ async function backup(conteudo, senha) {
   await p.getByRole("button", { name: "costura irregular" }).click();
   await p.getByRole("button", { name: "Gerar certificado" }).last().click();
   await p.getByRole("button", { name: "Emitir agora" }).click();
-  await p.getByText("Guardado no portal").waitFor({ timeout: 20000 });
+  await p.getByText("Guardado no aplicativo").waitFor({ timeout: 20000 });
   await p.getByText("Ver a mensagem ou copiar").click();
   conferir(/irregularidades/.test(await p.locator(".mensagem-pronta__texto").innerText()), "mensagem do não autêntico fala das irregularidades");
   conferir(await p.getByText("Não autêntico não leva código").isVisible(), "não autêntico não mostra código de validação");

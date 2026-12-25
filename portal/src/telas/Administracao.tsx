@@ -73,7 +73,7 @@ function JanelaConvite({ aberta, fechar, lojas, aoConvidar }: { aberta: boolean;
         <form className="formulario" onSubmit={(e) => { e.preventDefault(); if (pronto) void enviar(); }} noValidate>
           <Campo rotulo="Nome" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" data-foco-inicial />
           <Campo rotulo="E-mail" type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off"
-            erro={email && !emailOk ? "Confira o e-mail." : null} ajuda="A pessoa entra no portal com este e-mail." />
+            erro={email && !emailOk ? "Confira o e-mail." : null} ajuda="A pessoa entra no aplicativo com este e-mail." />
           <Selecao rotulo="Função" value={papel} onChange={(e) => setPapel(e.target.value as Papel)} ajuda={DESCRICAO_PAPEL[papel]}>
             {PAPEIS.map((p) => <option key={p} value={p}>{NOME_PAPEL[p]}</option>)}
           </Selecao>
@@ -128,7 +128,7 @@ function JanelaPessoa({ pessoa, fechar, lojas, aoMudar }: { pessoa: Perfil | nul
         <input type="checkbox" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} disabled={souEu} style={{ width: 20, height: 20, accentColor: "#F5F5F2" }} />
         <span>Acesso ativo</span>
       </label>
-      {!ativo && pessoa.ativo && <Faixa tom="atencao">Ao salvar, a pessoa perde o acesso na hora, mesmo com o portal aberto.</Faixa>}
+      {!ativo && pessoa.ativo && <Faixa tom="atencao">Ao salvar, a pessoa perde o acesso na hora, mesmo com o aplicativo aberto.</Faixa>}
       {souEu && <p className="pequeno secundario">Você não pode mudar a sua própria função nem desativar a própria conta.</p>}
       <Campo rotulo="Motivo (fica no histórico)" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Opcional" />
       {erro && <Faixa tom="erro">{erro}</Faixa>}
@@ -190,7 +190,7 @@ function Equipe({ destaque }: { destaque: string | null }) {
 function descrever(r: Registro): string {
   const nomePapel = (p: unknown) => (typeof p === "string" && p in NOME_PAPEL ? NOME_PAPEL[p as Papel] : "sem função");
   switch (r.acao) {
-    case "equipe.primeiro_admin": return "Primeira conta do portal: administrador";
+    case "equipe.primeiro_admin": return "Primeira conta do aplicativo: administrador";
     case "equipe.link_senha": return "Gerou link de senha nova";
     case "equipe.alteracao": {
       const a = r.antes ?? {}, d = r.depois ?? {};
@@ -202,7 +202,7 @@ function descrever(r: Registro): string {
       return partes.join(" · ") || "Perfil alterado";
     }
     case "certificado.emitir": return "Emitiu um certificado";
-    case "certificado.importar": return `Trouxe ${r.alvo ?? "certificados"} do aplicativo`;
+    case "certificado.importar": return `Trouxe ${r.alvo ?? "certificados"} do aplicativo antigo`;
     case "certificado.enviar": return "Marcou o certificado como enviado";
     case "certificado.arquivar": return "Guardou o certificado no Google Drive";
     case "chave.guardar": return "Guardou a chave de assinatura";
@@ -245,7 +245,7 @@ const SECOES = [
   { id: "equipe", nome: "Equipe" },
   { id: "chave", nome: "Chave de assinatura" },
   { id: "integracoes", nome: "E-mail de entrega" },
-  { id: "trazer", nome: "Trazer do aplicativo" },
+  { id: "trazer", nome: "Trazer do aplicativo antigo" },
   { id: "historico", nome: "Histórico de ações" },
 ] as const;
 type Secao = (typeof SECOES)[number]["id"];

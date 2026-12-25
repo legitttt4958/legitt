@@ -111,7 +111,7 @@ try {
   await p.goto(BASE + "#/autenticacoes?galeria=1");
   await p.locator('input[type="file"][accept="image/*"]').setInputFiles([arquivo(0)]);
   await p.getByText("Lido automaticamente.").waitFor({ timeout: 90000 });
-  await p.locator(".faixa", { hasText: "Este número já está no portal." }).waitFor();
+  await p.locator(".faixa", { hasText: "Este número já está no aplicativo." }).waitFor();
   conferir(await p.getByRole("button", { name: /^Salvar/ }).isDisabled(), "número repetido: avisa e não deixa salvar de novo");
   await p.getByRole("button", { name: "Pular esta imagem" }).click();
   await p.getByRole("heading", { name: "Pronto" }).waitFor();

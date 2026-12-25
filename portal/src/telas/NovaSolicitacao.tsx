@@ -273,7 +273,7 @@ function Slot({ rotulo, foto, lendo, podeAceitar, escolher, tirar, aceitar }: {
   );
 }
 
-/** Mensagem pronta: o portal copia e abre o direct; a equipe cola e envia. */
+/** Mensagem pronta: o aplicativo copia e abre o direct; a equipe cola e envia. */
 export function MensagemPronta({ texto, instagram, email, titulo = "Mensagem pronta para o cliente" }: { texto: string; instagram: string | null; email?: string | null; titulo?: string }) {
   const avisar = useTorrada();
   return (

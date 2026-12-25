@@ -1,4 +1,4 @@
-// Abas do portal (fase 1: estrutura com dados reais do banco)
+// Abas do aplicativo (fase 1: estrutura com dados reais do banco)
 import { useState, type ReactNode } from "react";
 import { Botao, Carregando, ErroTela, Etiqueta, Faixa, Resumo, Tabela, Vazio, type Tom } from "../ui/componentes";
 import { useAoVivo, usePortal, useCarregar } from "../app/contexto";

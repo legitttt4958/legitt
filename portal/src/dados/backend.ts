@@ -76,7 +76,9 @@ export interface Backend {
 }
 
 /** Erro com mensagem pronta para mostrar na tela. */
-export class ErroPortal extends Error {}
+export class ErroPortal extends Error {
+  constructor(m: string) { super(m.replace(/\bportal\b/g, "aplicativo")); }
+}
 
 export function resumoVazio(): Resumo {
   return { recebida: 0, na_fila: 0, em_analise: 0, aguardando_cliente: 0, emitida: 0, entregue: 0, cancelada: 0 };

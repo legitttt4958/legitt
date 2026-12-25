@@ -32,7 +32,7 @@ const avisos: Aviso[] = [
 ];
 
 const registro: Registro[] = [
-  { id: 1, quando: agora(), quem_nome: "sistema", acao: "equipe.primeiro_admin", alvo: "admin@exemplo.legitt", antes: null, depois: { papel: "admin" }, motivo: "Primeira conta do portal" },
+  { id: 1, quando: agora(), quem_nome: "sistema", acao: "equipe.primeiro_admin", alvo: "admin@exemplo.legitt", antes: null, depois: { papel: "admin" }, motivo: "Primeira conta do aplicativo" },
 ];
 
 export function criarBackendDemo(): Backend {
@@ -108,7 +108,7 @@ export function criarBackendDemo(): Backend {
       const p = pessoas.find((x) => x.id === d.id);
       if (!p) throw new ErroPortal("Pessoa não encontrada.");
       if (p.papel === "admin" && p.ativo && !(d.papel === "admin" && d.ativo) && pessoas.filter((x) => x.papel === "admin" && x.ativo).length < 2) {
-        throw new ErroPortal("O portal precisa de pelo menos um administrador ativo.");
+        throw new ErroPortal("O aplicativo precisa de pelo menos um administrador ativo.");
       }
       const antes = { papel: p.papel, ativo: p.ativo };
       Object.assign(p, { papel: d.papel, ativo: d.ativo, loja_id: d.papel === "loja" ? d.loja_id ?? null : null, nome: d.nome || p.nome });
