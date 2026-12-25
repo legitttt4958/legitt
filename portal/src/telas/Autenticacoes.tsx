@@ -7,7 +7,7 @@ import {
   Botao, Campo, Carregando, Cartao, ErroTela, Etiqueta, Faixa, Janela, Selecao, Tabela, Vazio, useTorrada, type Coluna,
 } from "../ui/componentes";
 import { Icone } from "../ui/Icone";
-import type { Certificado, PedidoCertificado, Veredito } from "../dados/tipos";
+import type { Certificado, PedidoCertificado, Solicitacao, Veredito } from "../dados/tipos";
 import {
   CATEGORIAS, CONSERVACAO, IRREGULARIDADES, METODOS, MODELOS, PONTOS, PRESETS, RESPONSAVEIS,
   addMeses, baixar, comprimirImagem, fmtData, hoje, type FotoCert,
@@ -178,7 +178,7 @@ function EnviarEmail({ cert, gerarPdf, fotos, aoEnviar, aguarde }: {
     if (!EMAIL.test(email.trim())) { setErro("Confira o e-mail do cliente."); return; }
     setEnviando(true);
     try {
-      await api.enviarEmail(cert.id, email.trim(), await gerarPdf(), fotos);
+      await api.enviarEmail(cert.id, email.trim(), await gerarPdf(), fotos, Boolean(cert.enviado_em));
       aoEnviar(email.trim());
     } catch (e) { setErro((e as Error).message); } finally { setEnviando(false); }
   };
@@ -217,11 +217,25 @@ function lerRascunho(autenticador: string): Formulario {
   return formVazio(autenticador);
 }
 
-function Emissao() {
+/** Emitir a partir de uma solicitação da fila: dados e fotos já vêm preenchidos. */
+export type OrigemEmissao = { sol: Solicitacao; fotos: FotoCert[] };
+
+function formDaSolicitacao(s: Solicitacao, fotos: FotoCert[], autenticador: string): Formulario {
+  const p = PRESETS[s.marca];
+  return {
+    ...formVazio(autenticador), marca: s.marca, modelo: s.modelo, categoria: s.categoria || p?.categoria || "",
+    materiais: p?.materiais ?? "", titular: s.cliente_nome, email_cliente: s.email ?? "", loja_id: s.loja_id, fotos,
+    pontos: [], observacoes: "",
+  };
+}
+
+export function Emissao({ origem }: { origem?: OrigemEmissao }) {
   const { api, perfil } = usePortal();
   const avisar = useTorrada();
   const nomePadrao = RESPONSAVEIS.find((n) => n.toLowerCase() === (perfil.nome || "").toLowerCase()) ?? "";
-  const [f, setF] = useState<Formulario>(() => lerRascunho(nomePadrao));
+  const [f, setF] = useState<Formulario>(() => (origem ? formDaSolicitacao(origem.sol, origem.fotos, nomePadrao) : lerRascunho(nomePadrao)));
+  // Vindo da fila, o parecer começa sem escolha: quem decide é sempre a pessoa.
+  const [escolhido, setEscolhido] = useState(!origem);
   const [previa, setPrevia] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState(false);
   const [emitindo, setEmitindo] = useState(false);
@@ -236,10 +250,10 @@ function Emissao() {
 
   // guarda o rascunho (sem fotos) enquanto a pessoa preenche
   useEffect(() => {
-    if (resultado) return;
+    if (resultado || origem) return;
     const { fotos: _f, ...resto } = f;
     sessionStorage.setItem(RASCUNHO, JSON.stringify(resto));
-  }, [f, resultado]);
+  }, [f, resultado, origem]);
 
   // prévia ao vivo, com o desenho do aplicativo
   useEffect(() => {
@@ -262,7 +276,11 @@ function Emissao() {
     }));
   };
 
-  const trocarParecer = (v: Veredito) => setF((x) => (x.veredito === v ? x : { ...x, veredito: v, pontos: [] }));
+  const conferidos = (v: Veredito) => (v === "autentico" ? origem?.sol.conferencia.pontos : origem?.sol.conferencia.irregularidades) ?? [];
+  const trocarParecer = (v: Veredito) => {
+    setF((x) => (x.veredito === v && escolhido ? x : { ...x, veredito: v, pontos: origem ? conferidos(v) : (x.veredito === v ? x.pontos : []) }));
+    setEscolhido(true);
+  };
   const alternarPonto = (p: string) => setF((x) => ({ ...x, pontos: x.pontos.includes(p) ? x.pontos.filter((y) => y !== p) : [...x.pontos, p] }));
 
   const adicionarFotos = async (arquivos: FileList | null) => {
@@ -280,6 +298,7 @@ function Emissao() {
   };
 
   const problemas = [
+    !escolhido && "Escolha o parecer.",
     !f.marca.trim() && "Informe a marca.",
     !f.autenticador.trim() && "Escolha o autenticador.",
     f.email_cliente.trim() && !EMAIL.test(f.email_cliente.trim()) && "Confira o e-mail do cliente.",
@@ -296,12 +315,13 @@ function Emissao() {
         autenticador: f.autenticador, colaborador: f.colaborador, veredito: f.veredito, anterior: f.anterior.trim(),
         emissao: f.emissao, validade: f.permanente ? "" : f.validade, marcaDagua: f.marcaDagua,
         legendas: f.fotos.map((x) => x.legenda ?? ""), loja_id: f.loja_id, email_cliente: f.email_cliente.trim(),
+        ...(origem ? { solicitacao_id: origem.sol.id } : {}),
       };
       const cert = await api.emitir(pedido);
       const imagem = await imagemEmAlta(paraDesenho(cert, f.fotos), cache.current);
       setResultado({ cert, imagem });
       setConfirmar(false);
-      sessionStorage.removeItem(RASCUNHO);
+      if (!origem) sessionStorage.removeItem(RASCUNHO);
       window.scrollTo({ top: 0 });
     } catch (e) {
       setErro((e as Error).message);
@@ -311,15 +331,16 @@ function Emissao() {
   };
 
   if (resultado) {
-    return <Emitido cert={resultado.cert} imagem={resultado.imagem} fotos={f.fotos}
+    return <Emitido cert={resultado.cert} imagem={resultado.imagem} fotos={f.fotos} solicitacao={origem?.sol}
       outro={() => { setResultado(null); setF(formVazio(f.autenticador)); setPrevia(null); }} />;
   }
 
   const lista = f.veredito === "inautentico" ? IRREGULARIDADES : PONTOS;
   return (
     <>
-      <CabecaPagina titulo="Emitir certificado" texto="Preencha, confira a prévia e emita. O número, o código e a Cifra são criados no servidor."
-        acoes={<a className="botao" href={link("autenticacoes")}><Icone nome="voltar" tamanho={18} />Voltar</a>} />
+      <CabecaPagina titulo={origem ? `Emitir · solicitação #${origem.sol.numero}` : "Emitir certificado"}
+        texto={origem ? "Dados e fotos vieram da solicitação. Escolha o parecer, confira a prévia e emita." : "Preencha, confira a prévia e emita. O número, o código e a Cifra são criados no servidor."}
+        acoes={<a className="botao" href={origem ? link("fila", { id: origem.sol.id }) : link("autenticacoes")}><Icone nome="voltar" tamanho={18} />Voltar</a>} />
       {chave.dados === false && <Faixa tom="atencao">A chave de assinatura ainda não foi guardada no portal. Guarde em Administração › Chave de assinatura antes de emitir.</Faixa>}
       <div className="grade-emissao">
         <form className="coluna" noValidate onSubmit={(e) => { e.preventDefault(); if (!problemas.length) setConfirmar(true); }}>
@@ -368,7 +389,7 @@ function Emissao() {
           <Secao numero={3} titulo="Análise">
             <div className="chips" role="radiogroup" aria-label="Parecer">
               {(["autentico", "inautentico"] as const).map((v) => (
-                <button key={v} type="button" role="radio" aria-checked={f.veredito === v} className={`chip chip--parecer chip--${v}`} onClick={() => trocarParecer(v)}>{NOME_VEREDITO[v]}</button>
+                <button key={v} type="button" role="radio" aria-checked={escolhido && f.veredito === v} className={`chip chip--parecer chip--${v}`} onClick={() => trocarParecer(v)}>{NOME_VEREDITO[v]}</button>
               ))}
             </div>
             <Selecao rotulo="Método" value={f.metodo} onChange={(e) => mudar("metodo", e.target.value)}>
@@ -389,7 +410,7 @@ function Emissao() {
           <Secao numero={4} titulo="Pessoas e entrega">
             <div className="grade-2">
               <Campo rotulo="Titular" value={f.titular} onChange={(e) => mudar("titular", e.target.value)} autoComplete="off" />
-              <Campo rotulo="E-mail do cliente (opcional)" type="email" inputMode="email" autoComplete="off" value={f.email_cliente} onChange={(e) => mudar("email_cliente", e.target.value)} />
+              <Campo rotulo={origem ? "E-mail do cliente" : "E-mail do cliente (opcional)"} type="email" inputMode="email" autoComplete="off" value={f.email_cliente} onChange={(e) => mudar("email_cliente", e.target.value)} />
               <Selecao rotulo="Autenticador" value={f.autenticador} onChange={(e) => mudar("autenticador", e.target.value)}>
                 <option value="">Escolha</option>
                 {RESPONSAVEIS.map((n) => <option key={n} value={n}>{n}</option>)}
@@ -424,7 +445,8 @@ function Emissao() {
         <aside className="coluna previa-lateral" aria-label="Prévia do certificado">
           <h2 className="rotulo">Prévia</h2>
           <div className="previa-cert">
-            {previa ? <img src={previa} alt="Prévia do certificado como vai ficar" /> : <Carregando texto="Desenhando a prévia…" />}
+            {!escolhido ? <p className="secundario" style={{ padding: 24, textAlign: "center" }}>Escolha o parecer para ver a prévia.</p>
+              : previa ? <img src={previa} alt="Prévia do certificado como vai ficar" /> : <Carregando texto="Desenhando a prévia…" />}
           </div>
           <p className="pequeno secundario">Na prévia não aparecem o número, o código nem a Cifra: eles nascem na emissão.</p>
         </aside>
@@ -469,8 +491,10 @@ function Secao({ numero, titulo, detalhe, children }: { numero: number; titulo: 
 }
 
 // ---------------------------------------------------------------- Depois de emitir
-function Emitido({ cert, imagem, fotos, outro }: { cert: Certificado; imagem: string; fotos: FotoCert[]; outro: () => void }) {
+function Emitido({ cert, imagem, fotos, outro, solicitacao }: { cert: Certificado; imagem: string; fotos: FotoCert[]; outro: () => void; solicitacao?: Solicitacao }) {
   const { api } = usePortal();
+  const [entrega, setEntrega] = useState<"" | "enviando" | "ok" | "erro" | "desligado">("");
+  const [erroEntrega, setErroEntrega] = useState("");
   const avisar = useTorrada();
   const [guardada, setGuardada] = useState<"enviando" | "ok" | "erro">("enviando");
   const [drive, setDrive] = useState<"" | "enviando" | "ok" | "erro" | "desligado">("");
@@ -490,17 +514,36 @@ function Emitido({ cert, imagem, fotos, outro }: { cert: Certificado; imagem: st
     try { await api.arquivarNoDrive(cert.id, bytesParaBase64(pdf), fotosB64); setDrive("ok"); } catch { setDrive("erro"); }
   }, [api, cert.id, pdf, fotosB64]);
 
+  // Vindo da fila: guarda, arquiva e envia o e-mail sozinho, uma vez.
+  // O servidor não manda duas vezes, mesmo que a tela tente de novo.
+  const entregar = useCallback(async (reenviar: boolean) => {
+    const para = (solicitacao?.email ?? cert.email_cliente ?? "").trim();
+    if (!para) return;
+    setEntrega("enviando"); setErroEntrega("");
+    try {
+      const r = await api.enviarEmail(cert.id, para, bytesParaBase64(pdf), [], reenviar);
+      setEnviado(r.para); setEntrega("ok");
+    } catch (e) { setEntrega("erro"); setErroEntrega((e as Error).message); }
+  }, [api, cert.id, cert.email_cliente, pdf, solicitacao?.email]);
+
   useEffect(() => {
     if (comecou.current) return;
     comecou.current = true;
     void guardarImagem();
-    void arquivar();
-  }, [guardarImagem, arquivar]);
+    void (async () => {
+      await arquivar();
+      if (!solicitacao) return;
+      if (!(await api.gmailConfigurado().catch(() => false))) { setEntrega("desligado"); return; }
+      await entregar(false);
+    })();
+  }, [guardarImagem, arquivar, entregar, solicitacao, api]);
 
   return (
     <>
       <CabecaPagina titulo="Certificado emitido" texto={`${cert.id} · ${[cert.marca, cert.modelo].filter(Boolean).join(" ")}`}
-        acoes={<><a className="botao" href={link("autenticacoes")}>Ver em Autenticações</a><Botao variante="principal" icone="nova" onClick={outro}>Emitir outro</Botao></>} />
+        acoes={solicitacao
+          ? <><a className="botao" href={link("autenticacoes", { id: cert.id })}>Ver em Autenticações</a><a className="botao botao--principal" href={link("fila")}>Voltar para a fila</a></>
+          : <><a className="botao" href={link("autenticacoes")}>Ver em Autenticações</a><Botao variante="principal" icone="nova" onClick={outro}>Emitir outro</Botao></>} />
       <div className="grade-emissao">
         <div className="coluna">
           <Cartao>
@@ -522,12 +565,15 @@ function Emitido({ cert, imagem, fotos, outro }: { cert: Certificado; imagem: st
             {drive && <li><Situacao estado={drive === "ok" ? "ok" : drive === "erro" ? "erro" : drive === "desligado" ? "neutro" : "andando"}
               texto={drive === "ok" ? "PDF e fotos guardados no Google Drive" : drive === "erro" ? "Não foi possível guardar no Google Drive" : drive === "desligado" ? "Google Drive ainda não ligado (Administração › Gmail e Drive)" : "Guardando no Google Drive…"} />
               {drive === "erro" && <Botao tamanho="pequeno" onClick={() => void arquivar()}>Tentar de novo</Botao>}</li>}
-            {enviado && <li><Situacao estado="ok" texto={`E-mail enviado para ${enviado}`} /></li>}
+            {solicitacao && entrega && <li><Situacao estado={entrega === "ok" ? "ok" : entrega === "erro" ? "erro" : entrega === "desligado" ? "neutro" : "andando"}
+              texto={entrega === "ok" ? `E-mail aceito pelo Gmail para ${enviado}. Solicitação entregue.` : entrega === "erro" ? `E-mail não enviado: ${erroEntrega}` : entrega === "desligado" ? "Envio por e-mail ainda não ligado (Administração › Gmail e Drive)" : `Enviando o e-mail para ${solicitacao.email}…`} />
+              {entrega === "erro" && <Botao tamanho="pequeno" variante="principal" icone="email" onClick={() => void entregar(false)}>Reenviar</Botao>}</li>}
+            {!solicitacao && enviado && <li><Situacao estado="ok" texto={`E-mail enviado para ${enviado}`} /></li>}
           </ul>
-          <EnviarEmail cert={{ ...cert, enviado_em: enviado ? new Date().toISOString() : cert.enviado_em, enviado_para: enviado ?? cert.enviado_para }}
+          {(!solicitacao || entrega === "ok" || entrega === "desligado") && <EnviarEmail cert={{ ...cert, enviado_em: enviado ? new Date().toISOString() : cert.enviado_em, enviado_para: enviado ?? cert.enviado_para }}
             gerarPdf={async () => bytesParaBase64(pdf)} fotos={drive === "ok" ? [] : fotosB64}
             aguarde={drive === "enviando" ? "Aguarde terminar de guardar no Google Drive." : undefined}
-            aoEnviar={(para) => { setEnviado(para); avisar("E-mail enviado."); if (drive !== "ok") setDrive("ok"); }} />
+            aoEnviar={(para) => { setEnviado(para); avisar("E-mail enviado."); if (drive !== "ok") setDrive("ok"); }} />}
         </div>
         <div className="previa-cert">
           <img src={imagem} alt={`Certificado ${cert.id} emitido`} />

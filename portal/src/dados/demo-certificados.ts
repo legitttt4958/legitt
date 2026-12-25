@@ -34,7 +34,8 @@ async function montar(id: string, p: Partial<PedidoCertificado> & { veredito: Ve
   };
 }
 
-export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: () => boolean, ehAdmin: () => boolean) {
+export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: () => boolean, ehAdmin: () => boolean,
+  ganchos: { emitida?: (sol: string, cert: string) => void; entregue?: (cert: string, para: string) => void } = {}) {
   const lista: Certificado[] = [];
   const imagens = new Map<string, string>();
   let gmail = false;
@@ -74,6 +75,7 @@ export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: (
       if (!p.marca.trim()) throw new ErroPortal("Informe a marca.");
       if (!p.autenticador.trim()) throw new ErroPortal("Informe o autenticador.");
       const c = await montar(novoId(), p);
+      if (p.solicitacao_id) ganchos.emitida?.(p.solicitacao_id, c.id);
       lista.unshift(c);
       return c;
     },
@@ -82,11 +84,13 @@ export function criarCertificadosDemo(lojaDe: () => string | null, podeEmitir: (
       if (imagens.has(id) && !imagens.get(id)!.startsWith("data:")) throw new ErroPortal("A imagem deste certificado já foi guardada.");
       imagens.set(id, URL.createObjectURL(jpeg));
     },
-    async enviarEmail(id: string, email: string) {
+    async enviarEmail(id: string, email: string, _pdf?: string, _fotos?: string[], reenviar?: boolean) {
       await espera(400);
       if (!gmail) throw new ErroPortal("O envio por e-mail ainda não foi configurado. Peça a um administrador (Administração › Gmail e Drive).");
       const c = lista.find((x) => x.id === id);
+      if (c?.enviado_em && !reenviar) { ganchos.entregue?.(id, c.enviado_para ?? email); return { para: c.enviado_para ?? email, drive_url: c.drive_url, ja_enviado: true }; }
       if (c) Object.assign(c, { enviado_em: new Date().toISOString(), enviado_para: email, email_cliente: c.email_cliente ?? email, drive_url: c.drive_url ?? "https://drive.google.com/demonstracao" });
+      ganchos.entregue?.(id, email);
       return { para: email, drive_url: c?.drive_url ?? null };
     },
     async arquivarNoDrive(id: string) {

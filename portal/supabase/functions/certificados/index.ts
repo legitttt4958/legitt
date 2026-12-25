@@ -27,17 +27,23 @@ type Cert = {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
-function mensagem(c: Cert) {
+type Entrega = { assunto: string; mensagem: string; cliente: string };
+
+const trocar = (t: string, c: Cert, e: Entrega) =>
+  t.replaceAll("{nome do cliente}", e.cliente || c.titular || "cliente").replaceAll("{número}", c.id).replaceAll("{numero}", c.id);
+
+function mensagem(c: Cert, e: Entrega) {
   const peca = [c.marca, c.modelo].filter(Boolean).join(" ");
-  const ola = c.titular ? `Olá, ${c.titular}.` : "Olá.";
   const positivo = c.veredito === "autentico";
-  const assunto = positivo ? `Seu certificado de autenticidade Legitt · ${c.id}` : `Resultado da sua análise Legitt · ${c.id}`;
+  const assunto = trocar(e.assunto || "Seu certificado Legitt está pronto · {número}", c, e);
+  const ola = trocar(e.mensagem || "Olá, {nome do cliente}, seu certificado/LC está pronto!", c, e);
   const corpo = positivo
     ? `Segue em anexo o certificado de autenticidade ${c.id}${peca ? ` da sua peça ${peca}` : ""}. Guarde este arquivo: ele acompanha a peça.`
     : `Segue em anexo o resultado da análise ${c.id}${peca ? ` da peça ${peca}` : ""}, com as irregularidades encontradas.`;
   const texto = `${ola}\n\n${corpo}\n\nDúvidas? Fale com a gente pelo Instagram @legitt.br.\n\nLegitt`;
+  const paragrafos = ola.split(/\n+/).map((l) => `<p>${esc(l)}</p>`).join("");
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#0D0D0C">
-<p>${esc(ola)}</p><p>${esc(corpo)}</p>
+${paragrafos}<p>${esc(corpo)}</p>
 <p>Dúvidas? Fale com a gente pelo Instagram <a href="https://instagram.com/legitt.br" style="color:#0D0D0C">@legitt.br</a>.</p>
 <p style="color:#7A7A73">Legitt</p></div>`;
   return { assunto, texto, html };
@@ -125,21 +131,40 @@ Deno.serve(async (req) => {
         const para = String(corpo.email ?? "").trim().toLowerCase();
         if (!EMAIL.test(para)) throw new Recusa("Confira o e-mail do cliente.");
         const pdf = pdfValido(corpo.pdf);
-        const { data: n } = await servidor.rpc("envios_hoje");
-        if ((n ?? 0) >= LIMITE_DIA) throw new Recusa("O limite de e-mails de hoje já foi atingido (100 por dia no Gmail). Baixe o PDF e envie depois.", 429);
-        const m = mensagem(cert);
-        const d = await chamarScript({
-          acao: "enviar", id: cert.id, para, assunto: m.assunto, texto: m.texto, html: m.html,
-          anexo: { nome: `${cert.id}.pdf`, tipo: "application/pdf", base64: pdf },
-          arquivar: !cert.drive_url, fotos: fotosValidas(corpo.fotos),
-        });
-        const mudar: Record<string, unknown> = { enviado_em: new Date().toISOString(), enviado_para: para };
-        if (!cert.email_cliente) mudar.email_cliente = para;
-        if (d.drive_url) mudar.drive_url = d.drive_url;
-        const { error } = await servidor.from("certificados").update(mudar).eq("id", cert.id);
-        if (error) throw error;
-        await servidor.rpc("registrar", { p_acao: "certificado.enviar", p_alvo: cert.id, p_antes: null, p_depois: { para }, p_motivo: "", p_quem: quem });
-        return resposta({ ok: true, para, drive_url: d.drive_url ?? cert.drive_url, restantes: d.restantes ?? null });
+        const reenviar = corpo.reenviar === true;
+        const { data: entrega } = await servidor.rpc("dados_entrega", { p_cert: cert.id });
+        // Reserva o envio: duas chamadas ao mesmo tempo, ou um clique repetido, não mandam dois e-mails.
+        const { data: reserva, error: erroReserva } = await servidor.rpc("reservar_envio", { p_cert: cert.id, p_reenviar: reenviar });
+        if (erroReserva) throw erroReserva;
+        if (reserva === "ja_enviado") {
+          await servidor.rpc("marcar_entregue", { p_cert: cert.id, p_para: entrega?.enviado_para ?? para });
+          return resposta({ ok: true, ja_enviado: true, para: entrega?.enviado_para ?? para, drive_url: cert.drive_url });
+        }
+        if (reserva === "em_andamento") throw new Recusa("Este e-mail já está sendo enviado. Aguarde um instante.", 409);
+        try {
+          const { data: n } = await servidor.rpc("envios_hoje");
+          if ((n ?? 0) >= LIMITE_DIA) throw new Recusa("O limite de e-mails de hoje já foi atingido (100 por dia no Gmail). Baixe o PDF e envie depois.", 429);
+          const m = mensagem(cert, entrega ?? { assunto: "", mensagem: "", cliente: "" });
+          const d = await chamarScript({
+            acao: "enviar", id: cert.id, para, assunto: m.assunto, texto: m.texto, html: m.html,
+            anexo: { nome: `${cert.id}.pdf`, tipo: "application/pdf", base64: pdf },
+            arquivar: !cert.drive_url, fotos: fotosValidas(corpo.fotos),
+          });
+          // O Gmail aceitou: a partir daqui o envio conta como feito
+          const mudar: Record<string, unknown> = { enviado_em: new Date().toISOString(), enviado_para: para };
+          if (!cert.email_cliente) mudar.email_cliente = para;
+          if (d.drive_url) mudar.drive_url = d.drive_url;
+          const { error } = await servidor.from("certificados").update(mudar).eq("id", cert.id);
+          if (error) console.error(error);
+          await servidor.rpc("concluir_envio", { p_cert: cert.id, p_ok: true, p_erro: null });
+          await servidor.rpc("marcar_entregue", { p_cert: cert.id, p_para: para });
+          await servidor.rpc("registrar", { p_acao: "certificado.enviar", p_alvo: cert.id, p_antes: null, p_depois: { para, reenvio: reenviar }, p_motivo: "", p_quem: quem });
+          return resposta({ ok: true, para, drive_url: d.drive_url ?? cert.drive_url, restantes: d.restantes ?? null });
+        } catch (e) {
+          const texto = e instanceof Recusa ? e.message : "O Google não aceitou o envio.";
+          await servidor.rpc("concluir_envio", { p_cert: cert.id, p_ok: false, p_erro: texto });
+          throw e;
+        }
       }
       case "arquivar": {
         const podeArquivar = papel === "admin" || (papel === "autenticador" && cert.emitido_por === quem);

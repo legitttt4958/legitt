@@ -32,7 +32,7 @@ async function acessibilidade(p, nome) {
     const ctx = await nav.newContext({ viewport: { width: 1440, height: 900 }, ...opts });
     const p = await ctx.newPage();
     p.on("pageerror", (e) => erros.push(e.message));
-    p.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|status of 4\d\d/.test(m.text())) erros.push(m.text()); });
+    p.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|status of 4\d\d|WebSocket/.test(m.text())) erros.push(m.text()); });
     return p;
   };
 

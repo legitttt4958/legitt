@@ -40,16 +40,82 @@ export const ESTADOS: { id: Estado; nome: string }[] = [
 ];
 export const NOME_ESTADO = Object.fromEntries(ESTADOS.map((e) => [e.id, e.nome])) as Record<Estado, string>;
 
+export type Servico = "certificado" | "perfume";
+export type Pagamento = "pix" | "coins";
+export const NOME_PAGAMENTO: Record<Pagamento, string> = { pix: "Avulso (Pix)", coins: "Legitt Coins" };
+
 export type Solicitacao = {
   id: string;
   numero: number;
   marca: string;
+  modelo: string;
   categoria: string;
   estado: Estado;
   criado_em: string;
   cliente: { nome: string } | null;
   loja: { nome: string } | null;
+  cliente_id: string | null;
+  loja_id: string | null;
+  cliente_nome: string;
+  instagram: string | null;
+  email: string | null;
+  servico: Servico;
+  valor: number;
+  pagamento: Pagamento;
+  pago_em: string | null;
+  observacoes: string;
+  origem: "equipe" | "loja" | "publico";
+  liberada_em: string | null;
+  vence_em: string | null;
+  pausada_em: string | null;
+  estado_antes_pausa: Estado | null;
+  pedido_fotos: string;
+  autenticador_id: string | null;
+  assumida_em: string | null;
+  prioridade: number;
+  conferencia: Conferencia;
+  motivo_cancelamento: string | null;
+  certificado_id: string | null;
+  emitida_em: string | null;
+  entregue_em: string | null;
+  envio_erro: string | null;
+  envio_erro_em: string | null;
+  atualizado_em: string;
+  /** Foto de capa (link temporário), quando houver. */
+  capa?: string | null;
+  /** Nomes das fotos já aprovadas (para saber o que falta). */
+  fotos_ok?: string[];
 };
+
+/** O que o autenticador marcou na tela de análise. */
+export type Conferencia = { pontos?: string[]; irregularidades?: string[]; usar?: string[] };
+
+export type FotoSolicitacao = {
+  id: string; solicitacao_id: string; caminho: string; rotulo: string;
+  largura: number; altura: number; nitidez: number; ok: boolean; criado_em: string;
+  /** Link temporário para ver a foto. */
+  url: string;
+};
+
+export type EventoSolicitacao = { id: number; quando: string; quem_nome: string; tipo: string; texto: string };
+
+export type Regras = {
+  prazo_minutos: number;
+  aviso_minutos: number;
+  precos: Record<Servico, number>;
+  fotos: { grupos: { nome: string; categorias: string[]; fotos: string[] }[]; padrao: string[] };
+  foto_lado_minimo: number;
+  foto_nitidez_min: number;
+  email_assunto: string;
+  email_mensagem: string;
+};
+
+export type NovaSolicitacao = {
+  cliente_nome: string; instagram: string; email: string; marca: string; modelo: string; categoria: string;
+  servico: Servico; pagamento: Pagamento; observacoes: string; loja_id: string | null; pago: boolean;
+};
+
+export type InfoFoto = { rotulo: string; largura: number; altura: number; nitidez: number; ok: boolean };
 
 export type Resumo = Record<Estado, number>;
 
@@ -107,6 +173,8 @@ export type PedidoCertificado = {
   autenticador: string; colaborador: string; veredito: Veredito; anterior: string;
   emissao: string; validade: string; marcaDagua: boolean; legendas: string[];
   loja_id: string | null; email_cliente: string;
+  /** Emitir a partir de uma solicitação da fila (certificado e solicitação mudam juntos). */
+  solicitacao_id?: string;
 };
 
 export type ResultadoImportacao = { novos: string[]; existentes: string[]; invalidos: { id: string; motivo: string }[] };

@@ -107,7 +107,9 @@ export function Resumo({ rotulo, valor, rodape, tom, href, icone }: {
   const conteudo = (
     <>
       <span className="rotulo">{rotulo}</span>
-      <span className="resumo__valor"><Num>{valor}</Num></span>
+      {typeof valor === "string" && !/^[\d.,\s]+$/.test(valor)
+        ? <span className="resumo__valor resumo__valor--texto">{valor}</span>
+        : <span className="resumo__valor"><Num>{valor}</Num></span>}
       {rodape && (
         <span className="resumo__rodape" style={tom === "ok" ? { color: "var(--ok)" } : tom === "atencao" ? { color: "var(--atencao)" } : tom === "erro" ? { color: "var(--erro)" } : undefined}>
           {icone && <Icone nome={icone} tamanho={14} />}{rodape}

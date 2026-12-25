@@ -11,13 +11,14 @@ import { useRota, type Rota } from "./rota";
 import {
   TelaDefinirSenha, TelaEntrar, TelaNaoConfigurado, TelaSemFuncao,
 } from "../telas/Entrada";
-import { Crm, Dashboard, Desempenho, Fila, Financeiro, PainelOperacional, SiteVerificacao } from "../telas/Abas";
+import { Crm, Dashboard, Desempenho, Financeiro, PainelOperacional, SiteVerificacao } from "../telas/Abas";
+import { Fila } from "../telas/Operacao";
 import { Autenticacoes } from "../telas/Autenticacoes";
 import { Administracao } from "../telas/Administracao";
 
 function Aba({ id, rota }: { id: IdAba; rota: Rota }) {
   switch (id) {
-    case "dashboard": return <Dashboard />;
+    case "dashboard": return <Dashboard rota={rota} />;
     case "fila": return <Fila rota={rota} />;
     case "painel": return <PainelOperacional />;
     case "autenticacoes": return <Autenticacoes rota={rota} />;

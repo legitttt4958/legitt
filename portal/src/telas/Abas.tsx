@@ -3,7 +3,9 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Carregando, ErroTela, Etiqueta, Resumo, Tabela, Vazio, type Tom } from "../ui/componentes";
 import { usePortal, useCarregar } from "../app/contexto";
 import { link, type Rota } from "../app/rota";
-import { ESTADOS, NOME_ESTADO, NOME_PAPEL, type Cliente, type Estado, type Solicitacao } from "../dados/tipos";
+import { ESTADOS, NOME_ESTADO, NOME_PAPEL, type Cliente, type Estado } from "../dados/tipos";
+import { NovaSolicitacao } from "./NovaSolicitacao";
+import { SolicitacaoDaLoja, SolicitacoesDaLoja } from "./Operacao";
 
 export function CabecaPagina({ titulo, texto, acoes }: { titulo: string; texto?: ReactNode; acoes?: ReactNode }) {
   return (
@@ -28,10 +30,18 @@ export function EtiquetaEstado({ estado }: { estado: Estado }) {
   return <Etiqueta tom={TOM_ESTADO[estado]} icone={icone === undefined ? undefined : icone}>{NOME_ESTADO[estado]}</Etiqueta>;
 }
 
-const dataCurta = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 // ------------------------------------------------------------------ Dashboard
-export function Dashboard() {
+export function Dashboard({ rota }: { rota: Rota }) {
+  const { perfil } = usePortal();
+  const loja = perfil.papel === "loja";
+  if (loja && rota.params.has("nova")) return <NovaSolicitacao key={rota.params.get("nova") ?? ""} />;
+  const sol = rota.params.get("solicitacao");
+  if (loja && sol) return <SolicitacaoDaLoja key={sol} id={sol} />;
+  return <Inicio />;
+}
+
+function Inicio() {
   const { api, perfil } = usePortal();
   const { dados: r, erro, carregando, recarregar } = useCarregar(() => api.resumo(), [api]);
   const primeiroNome = (perfil.nome || "").split(" ")[0];
@@ -49,52 +59,7 @@ export function Dashboard() {
           </div>
         </section>
       )}
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ Fila
-function ListaSolicitacoes({ linhas }: { linhas: Solicitacao[] }) {
-  return (
-    <Tabela<Solicitacao>
-      rotulo="Solicitações" linhas={linhas} chave={(s) => s.id}
-      colunas={[
-        { titulo: "Nº", celula: (s) => <span className="secundario">{s.numero}</span>, largura: "70px" },
-        { titulo: "Peça", principal: true, celula: (s) => [s.marca, s.categoria].filter(Boolean).join(" · ") || "Sem marca" },
-        { titulo: "Cliente ou loja", celula: (s) => s.loja?.nome ?? s.cliente?.nome ?? "—" },
-        { titulo: "Situação", celula: (s) => <EtiquetaEstado estado={s.estado} /> },
-        { titulo: "Entrada", celula: (s) => <span className="secundario">{dataCurta(s.criado_em)}</span> },
-      ]}
-    />
-  );
-}
-
-export function Fila({ rota }: { rota: Rota }) {
-  const { api } = usePortal();
-  const estado = rota.params.get("estado") ?? "";
-  const resumo = useCarregar(() => api.resumo(), [api]);
-  const lista = useCarregar(() => api.solicitacoes(estado ? { estado } : undefined), [api, estado]);
-  const r = resumo.dados;
-  const FILTROS: { id: string; nome: string }[] = [{ id: "", nome: "Todas" }, ...ESTADOS.filter((e) => ["recebida", "na_fila", "em_analise", "aguardando_cliente"].includes(e.id))];
-  return (
-    <>
-      <CabecaPagina titulo="Fila" texto="Quem vence primeiro fica no topo." />
-      {r && (
-        <div className="resumos">
-          <Resumo rotulo="Aguardando" valor={r.na_fila} href={link("fila", { estado: "na_fila" })} />
-          <Resumo rotulo="Com autenticador" valor={r.em_analise} href={link("fila", { estado: "em_analise" })} />
-          <Resumo rotulo="Prazo pausado" valor={r.aguardando_cliente} href={link("fila", { estado: "aguardando_cliente" })} icone="pausa" rodape="Aguardando cliente" />
-        </div>
-      )}
-      <div className="chips" role="group" aria-label="Filtrar por situação">
-        {FILTROS.map((f) => (
-          <a key={f.id} className="chip" role="button" aria-pressed={estado === f.id} href={f.id ? link("fila", { estado: f.id }) : link("fila")} style={{ display: "inline-grid", placeItems: "center", textDecoration: "none" }}>{f.nome}</a>
-        ))}
-      </div>
-      {lista.carregando && !lista.dados ? <Carregando linhas={3} /> : lista.erro ? <ErroTela texto={lista.erro} tentar={lista.recarregar} />
-        : lista.dados!.length === 0
-          ? <Vazio icone="fila" titulo={estado ? `Nenhuma solicitação "${NOME_ESTADO[estado as Estado]?.toLowerCase() ?? estado}"` : "Nenhuma solicitação na fila"} texto="As novas solicitações aparecem aqui assim que chegam." />
-          : <ListaSolicitacoes linhas={lista.dados!} />}
+      {loja && <SolicitacoesDaLoja />}
     </>
   );
 }

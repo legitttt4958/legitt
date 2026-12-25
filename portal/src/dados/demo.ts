@@ -2,7 +2,8 @@
 // Nada aqui chega ao banco. A faixa "Demonstração" fica sempre visível.
 import { ErroPortal, resumoVazio, type Backend } from "./backend";
 import { criarCertificadosDemo } from "./demo-certificados";
-import type { Aviso, Cliente, Estado, Etapa, Papel, Perfil, Registro, ResultadoBusca, Solicitacao } from "./tipos";
+import { criarOperacaoDemo } from "./demo-operacao";
+import type { Aviso, Cliente, Estado, Etapa, Papel, Perfil, Registro, ResultadoBusca } from "./tipos";
 
 const agora = () => new Date().toISOString();
 const id = () => Math.random().toString(36).slice(2, 10);
@@ -25,12 +26,6 @@ const clientes: Cliente[] = [
   { id: "c-2", tipo: "cliente", nome: "Cliente Exemplo Dois", instagram: "cliente.exemplo2", email: "cliente2@exemplo.com", criado_em: agora() },
 ];
 
-const solicitacoes: (Solicitacao & { loja_id: string | null })[] = [
-  { id: "s-1", numero: 101, marca: "Louis Vuitton", categoria: "Bolsa", estado: "na_fila", criado_em: agora(), cliente: { nome: "Cliente Exemplo Um" }, loja: null, loja_id: null },
-  { id: "s-2", numero: 102, marca: "Nike", categoria: "Tênis", estado: "em_analise", criado_em: agora(), cliente: null, loja: { nome: "Suez Marine Club" }, loja_id: LOJA_SUEZ },
-  { id: "s-3", numero: 103, marca: "Prada", categoria: "Bolsa", estado: "aguardando_cliente", criado_em: agora(), cliente: { nome: "Cliente Exemplo Dois" }, loja: null, loja_id: null },
-  { id: "s-4", numero: 104, marca: "Gucci", categoria: "Cinto", estado: "recebida", criado_em: agora(), cliente: null, loja: { nome: "FR Club" }, loja_id: LOJA_FR },
-];
 
 const avisos: Aviso[] = [
   { id: "a-1", titulo: "Bem-vindo à demonstração", texto: "Os dados desta prévia são fictícios.", link: "", lido_em: null, criado_em: agora() },
@@ -46,12 +41,14 @@ export function criarBackendDemo(): Backend {
   const ouvintes = new Set<() => void>();
   const avisar = () => ouvintes.forEach((f) => setTimeout(f, 0));
   const eu = () => pessoas.find((p) => p.papel === papelAtual)!;
-  const visiveis = () => papelAtual === "loja" ? solicitacoes.filter((s) => s.loja_id === eu().loja_id) : solicitacoes;
+  const op = criarOperacaoDemo({ papel: () => papelAtual, eu, lojaNome: (i) => clientes.find((c) => c.id === i)?.nome ?? null });
   const certs = criarCertificadosDemo(
     () => (papelAtual === "loja" ? eu().loja_id : null),
     () => papelAtual === "admin" || papelAtual === "autenticador",
     () => papelAtual === "admin",
+    { emitida: (sol, cert) => op.marcarEmitida(sol, cert), entregue: (cert, para) => op.marcarEntregue(cert, para) },
   );
+  const { marcarEmitida: _e, marcarEntregue: _n, regrasDemo: _r, resumoDemo, ...operacao } = op;
 
   return {
     demo: true,
@@ -70,10 +67,9 @@ export function criarBackendDemo(): Backend {
     async definirSenha() { await espera(); },
     async resumo() {
       const r = resumoVazio();
-      for (const s of visiveis()) r[s.estado as Estado]++;
+      for (const s of await resumoDemo()) r[s.estado as Estado]++;
       return r;
     },
-    async solicitacoes(f) { await espera(); return visiveis().filter((s) => !f?.estado || s.estado === f.estado); },
     async clientes() { await espera(); return papelAtual === "loja" ? clientes.filter((c) => c.id === eu().loja_id) : [...clientes]; },
     async equipe() { await espera(); return papelAtual === "admin" ? [...pessoas] : pessoas.filter((p) => p.papel !== "loja"); },
     async avisos() { return [...avisos]; },
@@ -84,7 +80,7 @@ export function criarBackendDemo(): Backend {
       if (t.length < 2) return [];
       const r: ResultadoBusca[] = [];
       for (const c of clientes) if (c.nome.toLowerCase().includes(t) || (c.instagram ?? "").includes(t)) r.push({ tipo: c.tipo === "loja" ? "loja" : "cliente", id: c.id, titulo: c.nome, detalhe: c.tipo === "loja" ? "Loja parceira" : `@${c.instagram}`, link: `#/crm?id=${c.id}` });
-      for (const s of visiveis()) if (s.marca.toLowerCase().includes(t) || String(s.numero) === t) r.push({ tipo: "solicitacao", id: s.id, titulo: `Solicitação ${s.numero}`, detalhe: `${s.marca} · ${s.categoria}`, link: `#/fila?id=${s.id}` });
+      for (const s of await op.solicitacoes()) if (s.marca.toLowerCase().includes(t) || String(s.numero) === t) r.push({ tipo: "solicitacao", id: s.id, titulo: `Solicitação ${s.numero}`, detalhe: `${s.marca} · ${s.categoria}`, link: `#/fila?id=${s.id}` });
       return r;
     },
     async convidar(d) {
@@ -110,5 +106,6 @@ export function criarBackendDemo(): Backend {
     async linkSenha() { await espera(); return "https://exemplo.invalid/senha-de-demonstracao"; },
     async trocarPessoaDemo(papel) { papelAtual = papel; avisar(); },
     ...certs,
+    ...operacao,
   };
 }

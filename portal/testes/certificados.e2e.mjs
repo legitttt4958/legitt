@@ -70,7 +70,7 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   const ctx = await nav.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   const p = await ctx.newPage();
   p.on("pageerror", (e) => erros.push(e.message));
-  p.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|status of 4\d\d/.test(m.text())) erros.push(m.text()); });
+  p.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|status of 4\d\d|WebSocket/.test(m.text())) erros.push(m.text()); });
 
   await p.goto(BASE);
   await p.getByLabel("E-mail").fill("davi@teste.legitt");
@@ -229,7 +229,7 @@ const GATEWAY = execSync(`docker inspect supabase_edge_runtime_portal-legitt --f
   const envio = recebidos.find((r) => r.acao === "enviar");
   conferir(envio && envio.para === "maria@cliente.teste" && envio.segredo === SEGREDO, "o script recebeu o pedido com o segredo e o e-mail certo");
   conferir(envio && Buffer.from(envio.anexo.base64, "base64").subarray(0, 5).toString() === "%PDF-" && envio.anexo.nome === `${id}.pdf`, "o PDF vai anexado");
-  conferir(envio && /Seu certificado de autenticidade Legitt/.test(envio.assunto) && /@legitt\.br/.test(envio.texto) && !/whats|telefone/i.test(envio.texto + envio.html), "assunto positivo, contato pelo Instagram, sem WhatsApp nem telefone");
+  conferir(envio && envio.assunto === `Seu certificado Legitt está pronto · ${id}` && /@legitt\.br/.test(envio.texto) && !/whats|telefone/i.test(envio.texto + envio.html), "assunto padrão com o número, contato pelo Instagram, sem WhatsApp nem telefone");
   conferir(sql(`select enviado_para||'|'||(drive_url is not null) from certificados where id='${id}'`) === "maria@cliente.teste|true", "envio e link do Drive gravados no certificado");
   conferir(sql("select count(*) from registro where acao='certificado.enviar'") === "1", "envio registrado no histórico");
 

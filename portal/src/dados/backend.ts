@@ -1,7 +1,8 @@
 // Tudo o que as telas pedem aos dados passa por aqui.
 // Duas implementações: Supabase (de verdade) e demonstração (dados fictícios).
 import type {
-  Aviso, Certificado, Cliente, Etapa, Papel, PedidoCertificado, Perfil, Registro, Resumo, ResultadoBusca, ResultadoImportacao, Solicitacao, Veredito,
+  Aviso, Certificado, Cliente, Conferencia, Etapa, EventoSolicitacao, FotoSolicitacao, InfoFoto, NovaSolicitacao, Papel, PedidoCertificado, Perfil,
+  Registro, Regras, Resumo, ResultadoBusca, ResultadoImportacao, Solicitacao, Veredito,
 } from "./tipos";
 
 export interface Backend {
@@ -14,7 +15,32 @@ export interface Backend {
   definirSenha(senha: string): Promise<void>;
 
   resumo(): Promise<Resumo>;
-  solicitacoes(filtro?: { estado?: string }): Promise<Solicitacao[]>;
+  /** Solicitações (as mais recentes primeiro). "abertas": só as que ainda não terminaram. */
+  solicitacoes(filtro?: { estado?: string; abertas?: boolean }): Promise<Solicitacao[]>;
+
+  // Operação (fase 3)
+  /** Hora do servidor, em milissegundos: o prazo é contado por ela, não pelo relógio do aparelho. */
+  agora(): Promise<number>;
+  regras(): Promise<Regras>;
+  solicitacao(id: string): Promise<Solicitacao | null>;
+  fotosSolicitacao(id: string): Promise<FotoSolicitacao[]>;
+  eventosSolicitacao(id: string): Promise<EventoSolicitacao[]>;
+  fotosFaltando(id: string): Promise<string[]>;
+  criarSolicitacao(p: NovaSolicitacao): Promise<Solicitacao>;
+  enviarFoto(solicitacao: string, jpeg: Blob, info: InfoFoto): Promise<FotoSolicitacao>;
+  removerFoto(foto: FotoSolicitacao): Promise<void>;
+  confirmarPagamento(id: string): Promise<Solicitacao>;
+  assumir(id: string): Promise<Solicitacao>;
+  devolver(id: string, motivo?: string): Promise<Solicitacao>;
+  pedirFotos(id: string, texto: string): Promise<Solicitacao>;
+  retomar(id: string): Promise<Solicitacao>;
+  priorizar(id: string, prioridade: number, motivo: string): Promise<Solicitacao>;
+  cancelarSolicitacao(id: string, motivo: string): Promise<Solicitacao>;
+  anotar(id: string, texto: string): Promise<void>;
+  salvarConferencia(id: string, c: Conferencia): Promise<void>;
+  /** Avisa quando algo muda na operação (em qualquer aparelho). Devolve a função para parar. */
+  aoMudarOperacao(cb: () => void): () => void;
+  mudarMensagemEntrega(assunto: string, mensagem: string): Promise<void>;
   clientes(): Promise<Cliente[]>;
   equipe(): Promise<Perfil[]>;
   avisos(): Promise<Aviso[]>;
@@ -33,7 +59,8 @@ export interface Backend {
   imagemCertificado(id: string): Promise<string | null>;
   emitir(p: PedidoCertificado): Promise<Certificado>;
   enviarImagem(id: string, jpeg: Blob): Promise<void>;
-  enviarEmail(id: string, email: string, pdfBase64: string, fotos: string[]): Promise<{ para: string; drive_url: string | null }>;
+  /** Envia pelo Gmail. Já enviado: não manda de novo, a menos que "reenviar" seja pedido. */
+  enviarEmail(id: string, email: string, pdfBase64: string, fotos: string[], reenviar?: boolean): Promise<{ para: string; drive_url: string | null; ja_enviado?: boolean }>;
   arquivarNoDrive(id: string, pdfBase64: string, fotos: string[]): Promise<string | null>;
   chaveGuardada(): Promise<boolean>;
   guardarChave(chave: string, numero?: string, codigo?: string): Promise<void>;

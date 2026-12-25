@@ -19,7 +19,10 @@ create table public.regras (
   fotos            jsonb not null,
   -- Conferência automática: menor lado da foto e nitidez mínima
   foto_lado_minimo int not null default 600,
-  foto_nitidez_min real not null default 12,
+  foto_nitidez_min real not null default 20,
+  -- e-mail de entrega (editável em Administração). {nome do cliente} e {número} são trocados no envio.
+  email_assunto    text not null default 'Seu certificado Legitt está pronto · {número}',
+  email_mensagem   text not null default 'Olá, {nome do cliente}, seu certificado/LC está pronto!',
   atualizado_em    timestamptz not null default now()
 );
 insert into public.regras (id, fotos) values (1, $j${
@@ -711,3 +714,97 @@ begin
     alter publication supabase_realtime add table public.solicitacoes, public.avisos, public.solicitacao_fotos, public.solicitacao_eventos;
   end if;
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- Entrega por e-mail: nunca mandar duas vezes sem querer
+-- Antes de enviar, a função de servidor "reserva" o envio. Duas chamadas ao
+-- mesmo tempo: só uma consegue. Já enviado: só manda de novo se pedirem "Reenviar".
+-- ---------------------------------------------------------------------------
+alter table public.solicitacoes add column if not exists envio_erro text;
+alter table public.solicitacoes add column if not exists envio_erro_em timestamptz;
+
+create table public.envios (
+  certificado_id text primary key references public.certificados(id),
+  reservado_em   timestamptz,
+  concluido_em   timestamptz
+);
+alter table public.envios enable row level security;   -- ninguém de fora lê; só o servidor
+revoke all on public.envios from anon, authenticated;
+
+create or replace function public.reservar_envio(p_cert text, p_reenviar boolean) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_enviado timestamptz;
+  v_ok text;
+begin
+  select enviado_em into v_enviado from public.certificados where id = p_cert;
+  if not found then return 'sem_certificado'; end if;
+  insert into public.envios (certificado_id) values (p_cert) on conflict do nothing;
+  -- a linha fica presa até o fim desta transação: duas chamadas não passam juntas
+  perform 1 from public.envios where certificado_id = p_cert for update;
+  if v_enviado is not null and not p_reenviar then return 'ja_enviado'; end if;
+  update public.envios set reservado_em = now(), concluido_em = null
+  where certificado_id = p_cert and (reservado_em is null or concluido_em is not null or reservado_em < now() - interval '3 minutes')
+  returning 'ok' into v_ok;
+  return coalesce(v_ok, 'em_andamento');
+end $$;
+
+create or replace function public.concluir_envio(p_cert text, p_ok boolean, p_erro text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  s public.solicitacoes;
+begin
+  if p_ok then
+    update public.envios set concluido_em = now() where certificado_id = p_cert;
+    update public.solicitacoes set envio_erro = null, envio_erro_em = null where certificado_id = p_cert;
+  else
+    update public.envios set reservado_em = null where certificado_id = p_cert;
+    update public.solicitacoes set envio_erro = left(coalesce(p_erro, 'Falha no envio'), 300), envio_erro_em = now(), atualizado_em = now()
+    where certificado_id = p_cert and estado = 'emitida'
+    returning * into s;
+    if s.id is not null then
+      insert into public.solicitacao_eventos (solicitacao_id, quem, quem_nome, tipo, texto)
+      values (s.id, null, 'sistema', 'envio_falhou', left(coalesce(p_erro, ''), 300));
+      perform public.avisar(array['admin', 'atendimento']::public.papel[], 'E-mail não enviado', public.titulo_sol(s) || ' · use "Reenviar"', '#/fila?id=' || s.id);
+    end if;
+  end if;
+end $$;
+
+/** Texto do e-mail de entrega: nome do cliente da solicitação ligada (ou o titular). */
+create or replace function public.dados_entrega(p_cert text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'assunto', r.email_assunto, 'mensagem', r.email_mensagem,
+    'cliente', coalesce(nullif(s.cliente_nome, ''), c.titular, ''),
+    'enviado_em', c.enviado_em, 'enviado_para', c.enviado_para)
+  from public.certificados c
+  cross join public.regras r
+  left join public.solicitacoes s on s.certificado_id = c.id
+  where c.id = p_cert and r.id = 1
+$$;
+
+revoke all on function public.reservar_envio(text, boolean) from public, anon, authenticated;
+revoke all on function public.concluir_envio(text, boolean, text) from public, anon, authenticated;
+revoke all on function public.dados_entrega(text) from public, anon, authenticated;
+grant execute on function public.reservar_envio(text, boolean) to service_role;
+grant execute on function public.concluir_envio(text, boolean, text) to service_role;
+grant execute on function public.dados_entrega(text) to service_role;
+
+-- Administração muda a mensagem e o assunto (fica no registro)
+create or replace function public.mudar_mensagem_entrega(p_assunto text, p_mensagem text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  r public.regras;
+begin
+  if not public.eh_admin() then raise exception 'Só administradores mudam a mensagem.' using errcode = '42501'; end if;
+  if length(trim(coalesce(p_assunto, ''))) < 3 or length(trim(coalesce(p_mensagem, ''))) < 3 then
+    raise exception 'Escreva o assunto e a mensagem.' using errcode = '22023';
+  end if;
+  select * into r from public.regras where id = 1;
+  update public.regras set email_assunto = left(trim(p_assunto), 150), email_mensagem = left(trim(p_mensagem), 2000), atualizado_em = now() where id = 1;
+  perform public.registrar('regras.mensagem_entrega', 'e-mail de entrega',
+    jsonb_build_object('assunto', r.email_assunto, 'mensagem', r.email_mensagem),
+    jsonb_build_object('assunto', left(trim(p_assunto), 150), 'mensagem', left(trim(p_mensagem), 2000)), '', auth.uid());
+end $$;
+revoke all on function public.mudar_mensagem_entrega(text, text) from public, anon;
+grant execute on function public.mudar_mensagem_entrega(text, text) to authenticated;

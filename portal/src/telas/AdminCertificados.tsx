@@ -153,6 +153,7 @@ export function Integracoes() {
         )}
         <p className="pequeno secundario" style={{ marginTop: 12 }}>O Gmail comum envia até 100 e-mails por dia. Passando disso, o portal avisa e você baixa o PDF.</p>
       </Cartao>
+      <MensagemEntrega />
       {erro && <Faixa tom="erro">{erro}</Faixa>}
       {(!ligado || mostrar) && estado.dados !== null && (
         <Cartao>
@@ -385,5 +386,43 @@ export function TrazerDoApp() {
         </Cartao>
       )}
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Mensagem de entrega: o texto do e-mail que leva o certificado
+// ---------------------------------------------------------------------------
+function MensagemEntrega() {
+  const { api } = usePortal();
+  const avisar = useTorrada();
+  const regras = useCarregar(() => api.regras(), [api]);
+  const [assunto, setAssunto] = useState("");
+  const [mensagem, setMensagem] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  useEffect(() => {
+    if (regras.dados) { setAssunto(regras.dados.email_assunto); setMensagem(regras.dados.email_mensagem); }
+  }, [regras.dados]);
+  if (!regras.dados) return null;
+  const mudou = assunto !== regras.dados.email_assunto || mensagem !== regras.dados.email_mensagem;
+  const exemplo = (t: string) => t.replaceAll("{nome do cliente}", "Maria").replaceAll("{número}", "LGT-2026-ABC123");
+  const salvar = async () => {
+    setSalvando(true);
+    try { await api.mudarMensagemEntrega(assunto, mensagem); avisar("Mensagem salva."); regras.recarregar(); }
+    catch (e) { avisar((e as Error).message, true); } finally { setSalvando(false); }
+  };
+  return (
+    <Cartao>
+      <form className="coluna" noValidate onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
+        <h3 className="secao-titulo">Mensagem do e-mail de entrega</h3>
+        <p className="pequeno secundario">Vai sozinha logo depois da emissão. Use <strong>{"{nome do cliente}"}</strong> e <strong>{"{número}"}</strong>: o portal troca pelo nome e pelo número do certificado.</p>
+        <Campo rotulo="Assunto" value={assunto} maxLength={150} onChange={(e) => setAssunto(e.target.value)} />
+        <div className="campo">
+          <label className="campo__rotulo" htmlFor="msg-entrega">Mensagem</label>
+          <textarea id="msg-entrega" className="entrada area" rows={3} maxLength={2000} value={mensagem} onChange={(e) => setMensagem(e.target.value)} />
+        </div>
+        <p className="pequeno secundario">Exemplo: <em>{exemplo(assunto)}</em> — {exemplo(mensagem)}</p>
+        <Botao type="submit" variante="principal" carregando={salvando} disabled={!mudou} style={{ alignSelf: "flex-start" }}>Salvar mensagem</Botao>
+      </form>
+    </Cartao>
   );
 }

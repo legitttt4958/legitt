@@ -31,5 +31,8 @@ export const NA_BARRA: IdAba[] = ["dashboard", "fila", "autenticacoes"];
  * funcionarem de verdade (nada de botão sem função).
  */
 export const RECURSOS = {
-  novaSolicitacao: false, // fase 3
+  novaSolicitacao: true, // fase 3
 } as const;
+
+/** Onde abre a "Nova solicitação": a loja pelo Início, a equipe pela Fila. */
+export const linkNova = (papel: Papel | null) => (papel === "loja" ? "#/dashboard?nova=" : "#/fila?nova=") + Date.now().toString(36);

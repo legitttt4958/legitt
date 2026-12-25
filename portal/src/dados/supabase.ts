@@ -3,7 +3,8 @@ import { createClient, FunctionsHttpError, type SupabaseClient } from "@supabase
 import { SUPABASE_CHAVE, SUPABASE_URL } from "../config";
 import { ErroPortal, resumoVazio, type Backend } from "./backend";
 import type {
-  Aviso, Certificado, Cliente, Estado, Etapa, Papel, Perfil, Registro, Resumo, ResultadoBusca, ResultadoImportacao, Solicitacao,
+  Aviso, Certificado, Cliente, Estado, Etapa, EventoSolicitacao, FotoSolicitacao, Papel, Perfil, Registro, Regras, Resumo, ResultadoBusca,
+  ResultadoImportacao, Solicitacao,
 } from "./tipos";
 
 // ---------------------------------------------------------------------------
@@ -88,6 +89,27 @@ export function criarBackendSupabase(): Backend {
     return data as T;
   }
 
+  const CAMPOS_SOL = "*,cliente:clientes!solicitacoes_cliente_id_fkey(nome),loja:clientes!solicitacoes_loja_id_fkey(nome)";
+  const normalizar = (x: Solicitacao): Solicitacao => ({ ...x, valor: Number(x.valor), conferencia: x.conferencia ?? {} });
+
+  /** Primeira foto de cada solicitação, com link temporário, para os cartões da fila. */
+  async function comCapa(lista: Solicitacao[]) {
+    if (!lista.length) return;
+    const { data } = await sb.from("solicitacao_fotos").select("solicitacao_id,caminho,rotulo,ok,criado_em")
+      .in("solicitacao_id", lista.map((s) => s.id)).order("criado_em").limit(3000);
+    const primeira = new Map<string, string>();
+    const aprovadas = new Map<string, string[]>();
+    for (const f of data ?? []) {
+      if (!primeira.has(f.solicitacao_id)) primeira.set(f.solicitacao_id, f.caminho);
+      if (f.ok && f.rotulo) aprovadas.set(f.solicitacao_id, [...(aprovadas.get(f.solicitacao_id) ?? []), f.rotulo]);
+    }
+    for (const s of lista) s.fotos_ok = aprovadas.get(s.id) ?? [];
+    if (!primeira.size) return;
+    const { data: links } = await sb.storage.from("fotos").createSignedUrls([...primeira.values()], 3600);
+    const url = new Map((links ?? []).map((l) => [l.path, l.signedUrl]));
+    for (const s of lista) { const c = primeira.get(s.id); s.capa = c ? url.get(c) ?? null : null; }
+  }
+
   const api: Backend = {
     demo: false,
 
@@ -140,11 +162,84 @@ export function criarBackendSupabase(): Backend {
     },
 
     async solicitacoes(filtro) {
-      let q = sb.from("solicitacoes")
-        .select("id,numero,marca,categoria,estado,criado_em,cliente:clientes!solicitacoes_cliente_id_fkey(nome),loja:clientes!solicitacoes_loja_id_fkey(nome)")
-        .order("criado_em", { ascending: false }).limit(200);
+      let q = sb.from("solicitacoes").select(CAMPOS_SOL).order("criado_em", { ascending: false }).limit(300);
       if (filtro?.estado) q = q.eq("estado", filtro.estado);
-      return (await chamar<Solicitacao[]>(q as never)) ?? [];
+      if (filtro?.abertas) q = q.in("estado", ["recebida", "na_fila", "em_analise", "aguardando_cliente", "emitida"]);
+      const lista = ((await chamar<Solicitacao[]>(q as never)) ?? []).map(normalizar);
+      await comCapa(lista);
+      return lista;
+    },
+
+    // ------------------------------------------------------------ Operação
+    async agora() {
+      const antes = Date.now();
+      const t = await chamar<string>(sb.rpc("agora"));
+      // metade da ida e volta: a hora do servidor no instante em que a resposta chegou
+      return new Date(t).getTime() + (Date.now() - antes) / 2;
+    },
+    async regras() {
+      const r = await chamar<Regras>(sb.from("regras").select("prazo_minutos,aviso_minutos,precos,fotos,foto_lado_minimo,foto_nitidez_min,email_assunto,email_mensagem").eq("id", 1).single());
+      return { ...r, foto_nitidez_min: Number(r.foto_nitidez_min) };
+    },
+    async solicitacao(id) {
+      const s = await chamar<Solicitacao | null>(sb.from("solicitacoes").select(CAMPOS_SOL).eq("id", id).maybeSingle() as never);
+      return s ? normalizar(s) : null;
+    },
+    async fotosSolicitacao(id) {
+      const fotos = (await chamar<Omit<FotoSolicitacao, "url">[]>(sb.from("solicitacao_fotos").select("*").eq("solicitacao_id", id).order("criado_em"))) ?? [];
+      if (!fotos.length) return [];
+      const { data } = await sb.storage.from("fotos").createSignedUrls(fotos.map((f) => f.caminho), 3600);
+      const url = new Map((data ?? []).map((d) => [d.path, d.signedUrl]));
+      return fotos.map((f) => ({ ...f, url: url.get(f.caminho) ?? "" }));
+    },
+    async eventosSolicitacao(id) {
+      return (await chamar<EventoSolicitacao[]>(sb.from("solicitacao_eventos").select("id,quando,quem_nome,tipo,texto").eq("solicitacao_id", id).order("quando"))) ?? [];
+    },
+    async fotosFaltando(id) {
+      return (await chamar<string[]>(sb.rpc("fotos_faltando", { p_sol: id }))) ?? [];
+    },
+    async criarSolicitacao(p) {
+      return normalizar(await chamar<Solicitacao>(sb.rpc("criar_solicitacao", { p })));
+    },
+    async enviarFoto(sol, jpeg, info) {
+      const caminho = `${sol}/${crypto.randomUUID()}.jpg`;
+      const up = await sb.storage.from("fotos").upload(caminho, jpeg, { contentType: "image/jpeg", upsert: false });
+      if (up.error) throw traduzir(up.error);
+      const f = await chamar<Omit<FotoSolicitacao, "url">>(sb.rpc("adicionar_foto", {
+        p_sol: sol, p_caminho: caminho, p_rotulo: info.rotulo, p_largura: info.largura, p_altura: info.altura, p_nitidez: info.nitidez, p_ok: info.ok,
+      }));
+      const { data } = await sb.storage.from("fotos").createSignedUrl(caminho, 3600);
+      return { ...f, url: data?.signedUrl ?? "" };
+    },
+    async removerFoto(f) {
+      await chamar(sb.rpc("remover_foto", { p_foto: f.id }));
+      await sb.storage.from("fotos").remove([f.caminho]);
+    },
+    async confirmarPagamento(id) { return normalizar(await chamar<Solicitacao>(sb.rpc("confirmar_pagamento", { p_sol: id }))); },
+    async assumir(id) { return normalizar(await chamar<Solicitacao>(sb.rpc("assumir", { p_sol: id }))); },
+    async devolver(id, motivo) { return normalizar(await chamar<Solicitacao>(sb.rpc("devolver", { p_sol: id, p_motivo: motivo ?? "" }))); },
+    async pedirFotos(id, texto) { return normalizar(await chamar<Solicitacao>(sb.rpc("pedir_fotos", { p_sol: id, p_texto: texto }))); },
+    async retomar(id) { return normalizar(await chamar<Solicitacao>(sb.rpc("retomar", { p_sol: id }))); },
+    async priorizar(id, prioridade, motivo) { return normalizar(await chamar<Solicitacao>(sb.rpc("priorizar", { p_sol: id, p_prioridade: prioridade, p_motivo: motivo }))); },
+    async cancelarSolicitacao(id, motivo) { return normalizar(await chamar<Solicitacao>(sb.rpc("cancelar_solicitacao", { p_sol: id, p_motivo: motivo }))); },
+    async anotar(id, texto) { await chamar(sb.rpc("anotar", { p_sol: id, p_texto: texto })); },
+    async salvarConferencia(id, c) { await chamar(sb.rpc("salvar_conferencia", { p_sol: id, p: c })); },
+    async mudarMensagemEntrega(assunto, mensagem) {
+      await chamar(sb.rpc("mudar_mensagem_entrega", { p_assunto: assunto, p_mensagem: mensagem }));
+    },
+    aoMudarOperacao(cb) {
+      let t: ReturnType<typeof setTimeout> | null = null;
+      const avisar = () => { if (t) clearTimeout(t); t = setTimeout(cb, 250); };
+      const canal = sb.channel(`operacao-${Math.random().toString(36).slice(2)}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "solicitacoes" }, avisar)
+        .on("postgres_changes", { event: "*", schema: "public", table: "solicitacao_fotos" }, avisar)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "solicitacao_eventos" }, avisar)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "avisos" }, avisar)
+        .subscribe();
+      // ao voltar para o aplicativo (tela desligada, outra aba), confere de novo
+      const visivel = () => { if (document.visibilityState === "visible") avisar(); };
+      document.addEventListener("visibilitychange", visivel);
+      return () => { if (t) clearTimeout(t); document.removeEventListener("visibilitychange", visivel); void sb.removeChannel(canal); };
     },
 
     async clientes() {
@@ -231,8 +326,8 @@ export function criarBackendSupabase(): Backend {
       const { error } = await sb.storage.from("certificados").upload(`${id}.jpg`, jpeg, { contentType: "image/jpeg", upsert: false });
       if (error) throw traduzir(error);
     },
-    async enviarEmail(id, email, pdf, fotos) {
-      return chamarFuncao<{ para: string; drive_url: string | null }>({ acao: "enviar", id, email, pdf, fotos }, "certificados");
+    async enviarEmail(id, email, pdf, fotos, reenviar) {
+      return chamarFuncao<{ para: string; drive_url: string | null; ja_enviado?: boolean }>({ acao: "enviar", id, email, pdf, fotos, reenviar: Boolean(reenviar) }, "certificados");
     },
     async arquivarNoDrive(id, pdf, fotos) {
       const r = await chamarFuncao<{ drive_url: string | null }>({ acao: "arquivar", id, pdf, fotos }, "certificados");

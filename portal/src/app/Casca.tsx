@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Logo } from "../marca/Logo";
 import { Icone } from "../ui/Icone";
 import { Botao, Etiqueta, Janela, iniciais, useTorrada } from "../ui/componentes";
-import { ABAS, NA_BARRA, RECURSOS, abasDe, type IdAba } from "../acesso/abas";
+import { ABAS, NA_BARRA, RECURSOS, abasDe, linkNova, type IdAba } from "../acesso/abas";
 import { NOME_PAPEL, type Aviso, type Papel, type ResultadoBusca } from "../dados/tipos";
 import { usePortal, useOnline } from "./contexto";
 import { link } from "./rota";
@@ -17,8 +17,9 @@ function useResumoFila() {
     const ler = () => api.resumo().then((r) => vivo && setNaFila(r.na_fila)).catch(() => undefined);
     void ler();
     const t = setInterval(ler, 30_000);
+    const parar = api.aoMudarOperacao(ler);
     window.addEventListener("focus", ler);
-    return () => { vivo = false; clearInterval(t); window.removeEventListener("focus", ler); };
+    return () => { vivo = false; clearInterval(t); parar(); window.removeEventListener("focus", ler); };
   }, [api]);
   return naFila;
 }
@@ -133,7 +134,12 @@ function Avisos() {
   const { api } = usePortal();
   const [lista, setLista] = useState<Aviso[] | null>(null);
   const ler = useCallback(() => api.avisos().then(setLista).catch(() => setLista([])), [api]);
-  useEffect(() => { void ler(); const t = setInterval(ler, 60_000); return () => clearInterval(t); }, [ler]);
+  useEffect(() => {
+    void ler();
+    const t = setInterval(ler, 60_000);
+    const parar = api.aoMudarOperacao(() => void ler());
+    return () => { clearInterval(t); parar(); };
+  }, [ler, api]);
   const novos = (lista ?? []).filter((a) => !a.lido_em);
   return (
     <Popover rotulo="Avisos"
@@ -145,19 +151,19 @@ function Avisos() {
           {novos.length > 0 && <span className="ponto-novo" aria-hidden="true" />}
         </button>
       )}>
-      {() => (
-        <>
+      {(fechar) => (
+        <div onClick={(e) => { if ((e.target as HTMLElement).closest("a[href]")) fechar(); }}>
           <div className="popover__cabeca"><strong>Avisos</strong></div>
           {lista === null ? <div className="popover__item secundario">Carregando…</div>
             : lista.length === 0 ? <div className="popover__item secundario">Nenhum aviso.</div>
             : lista.map((a) => (
-              <div key={a.id} className="popover__item">
+              <a key={a.id} className="popover__item popover__item--link" href={a.link || undefined}>
                 <span style={{ fontWeight: a.lido_em ? 400 : 600 }}>{a.titulo}</span>
                 {a.texto && <span className="pequeno secundario">{a.texto}</span>}
                 <span className="pequeno secundario">{new Date(a.criado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
-              </div>
+              </a>
             ))}
-        </>
+        </div>
       )}
     </Popover>
   );
@@ -231,7 +237,7 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
           </button>
           <div className="topo__acoes" style={{ marginLeft: "auto" }}>
             <Botao className="so-celular" variante="fantasma" soIcone icone="busca" aria-label="Buscar" onClick={() => setBusca(true)} />
-            {RECURSOS.novaSolicitacao && <Botao className="so-computador" variante="principal" icone="nova">Nova solicitação</Botao>}
+            {RECURSOS.novaSolicitacao && <Botao className="so-computador" variante="principal" icone="nova" onClick={() => { window.location.hash = linkNova(perfil.papel).slice(1); }}>{perfil.papel === "loja" ? "Enviar peça" : "Nova solicitação"}</Botao>}
             <Avisos />
             <span className="so-computador"><MenuPerfil /></span>
           </div>
@@ -268,7 +274,7 @@ export function Casca({ aba, children }: { aba: IdAba; children: ReactNode }) {
             </li>
           ))}
           {RECURSOS.novaSolicitacao && (
-            <li><button className="barra-nova" aria-label="Nova solicitação"><Icone nome="nova" tamanho={24} /></button></li>
+            <li><button className="barra-nova" aria-label={perfil.papel === "loja" ? "Enviar peça" : "Nova solicitação"} onClick={() => { window.location.hash = linkNova(perfil.papel).slice(1); }}><Icone nome="nova" tamanho={24} /></button></li>
           )}
           {naBarra.slice(2).map((a) => (
             <li key={a.id}>

@@ -251,6 +251,44 @@ describe("emissão a partir da solicitação", () => {
   });
 });
 
+describe("entrega por e-mail sem repetir", () => {
+  it("duas tentativas ao mesmo tempo: só uma reserva o envio; já enviado não manda de novo sem pedir", async () => {
+    const s = await prontaNaFila();
+    await aut.cli.rpc("assumir", { p_sol: s.id });
+    const cert = (await aut.cli.rpc("emitir_certificado", { p: {
+      solicitacao_id: s.id, marca: "Nike", titular: "Cliente Fictício", autenticador: "Davi Lacerda", veredito: "autentico", emissao: "2026-12-25", validade: "2027-06-25",
+    } })).data.id as string;
+    // ninguém de fora reserva
+    expect((await aut.cli.rpc("reservar_envio", { p_cert: cert, p_reenviar: false })).error).not.toBeNull();
+    const juntas = await Promise.all(Array.from({ length: 4 }, () => servidor().rpc("reservar_envio", { p_cert: cert, p_reenviar: false })));
+    expect(juntas.map((r) => r.data).sort()).toEqual(["em_andamento", "em_andamento", "em_andamento", "ok"]);
+    // falhou: fica em "precisa de você", com aviso, e libera para tentar de novo
+    await servidor().rpc("concluir_envio", { p_cert: cert, p_ok: false, p_erro: "O Google não respondeu." });
+    expect((await ler(s.id)).envio_erro).toMatch(/Google/);
+    expect(Number(sql(`select count(*) from avisos where titulo = 'E-mail não enviado'`))).toBeGreaterThan(0);
+    expect((await servidor().rpc("reservar_envio", { p_cert: cert, p_reenviar: false })).data).toBe("ok");
+    // o Gmail aceitou
+    sql(`update certificados set enviado_em = now(), enviado_para = 'cliente@exemplo.com' where id = '${cert}'`);
+    await servidor().rpc("concluir_envio", { p_cert: cert, p_ok: true, p_erro: null });
+    expect((await ler(s.id)).envio_erro).toBeNull();
+    expect((await servidor().rpc("reservar_envio", { p_cert: cert, p_reenviar: false })).data).toBe("ja_enviado");
+    expect((await servidor().rpc("reservar_envio", { p_cert: cert, p_reenviar: true })).data).toBe("ok");
+  });
+
+  it("mensagem padrão, editável só pelo administrador, com o nome do cliente", async () => {
+    const c = sql("select certificado_id from solicitacoes where certificado_id is not null order by emitida_em desc limit 1");
+    const d = (await servidor().rpc("dados_entrega", { p_cert: c })).data;
+    expect(d.assunto).toBe("Seu certificado Legitt está pronto · {número}");
+    expect(d.mensagem).toBe("Olá, {nome do cliente}, seu certificado/LC está pronto!");
+    expect(d.cliente).toBe("Cliente Fictício");
+    expect((await atend.cli.rpc("mudar_mensagem_entrega", { p_assunto: "Oi", p_mensagem: "Oi oi" })).error?.message).toMatch(/administradores/);
+    expect((await admin.cli.rpc("mudar_mensagem_entrega", { p_assunto: "Pronto · {número}", p_mensagem: "Oi, {nome do cliente}!" })).error).toBeNull();
+    expect((await servidor().rpc("dados_entrega", { p_cert: c })).data.mensagem).toBe("Oi, {nome do cliente}!");
+    expect(sql("select count(*) from registro where acao = 'regras.mensagem_entrega'")).toBe("1");
+    expect((await aut.cli.from("envios").select("*")).data ?? []).toEqual([]);
+  });
+});
+
 describe("avisos de prazo", () => {
   it("avisa uma vez quando faltam 10 minutos e uma vez quando atrasa", async () => {
     const s = await prontaNaFila();
