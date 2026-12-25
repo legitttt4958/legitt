@@ -1,6 +1,6 @@
 // Logo "legitt": desenho vetorial tirado da identidade visual oficial da Legitt.
 // Nunca escrever a logo com uma fonte e nunca pôr ponto depois do nome.
-// (O desenho do certificado continua o mesmo de sempre, para os já emitidos.)
+// O certificado usa este mesmo desenho (certificado/modelo.ts).
 export const LOGO_LARGURA = 3447.31;
 export const LOGO_ALTURA = 1338.91;
 export const LOGO_TRANSFORMACAO = "translate(-824.186258,3195.018671) scale(1.000000,-1.000000)";

@@ -430,7 +430,8 @@ select.entrada {
 }
 
 /* --- Certificados ------------------------------------------------------- */
-.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace; letter-spacing: 0.02em; }
+/* números e códigos: a mesma letra da marca, só mais espaçada */
+.mono { font-family: var(--fonte); letter-spacing: 0.05em; }
 .grade-emissao { display: grid; gap: 20px; align-items: start; }
 @media (min-width: 1024px) {
   .grade-emissao { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); }

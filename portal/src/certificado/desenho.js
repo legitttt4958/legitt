@@ -1546,5 +1546,5 @@ export {
   gerarImagem,
   dimensoesJpeg,
   /* usados pelo desenho novo (modelo.ts) */
-  MONO, fonte, carregarImg, cobrir, marcaNoCanvas, marcaLargura, textoEspacado, rotuloAjustado, cifraNoCanvas, glifoInstagram, qrMatriz,
+  carregarImg, cobrir, textoEspacado, cifraNoCanvas, glifoInstagram, qrMatriz,
 };

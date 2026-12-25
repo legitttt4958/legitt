@@ -2,9 +2,10 @@
 // A altura acompanha o conteúdo, então nenhum texto é cortado.
 // O desenho anterior (desenho.js) continua valendo para os certificados do aplicativo antigo.
 import { SITE } from "../site/endereco";
+import { LOGO_ALTURA, LOGO_DESENHO, LOGO_LARGURA } from "../marca/Logo";
 import {
-  DPR, HAIR, IMG_W, INK, MONO, MUTED, PAPER, VEREDITOS, carregarImg, cifraNoCanvas, cobrir, codigoDaAssinatura, fmtData, fonte,
-  glifoInstagram, hexParaBytes, marcaLargura, marcaNoCanvas, qrMatriz, rotuloAjustado, textoEspacado, type CertDesenho,
+  DPR, HAIR, IMG_W, INK, MUTED, PAPER, VEREDITOS, carregarImg, cifraNoCanvas, cobrir, codigoDaAssinatura, fmtData,
+  glifoInstagram, hexParaBytes, qrMatriz, textoEspacado, type CertDesenho,
 } from "./desenho";
 
 type Ctx = CanvasRenderingContext2D;
@@ -12,6 +13,29 @@ const ALTURA_MINIMA = 1620;
 const P = 64;
 const LARGURA = IMG_W - P * 2;
 const SELOS = 165; // cifra e QR têm o mesmo tamanho
+
+/** A letra da Legitt, embutida no aplicativo: o certificado sai igual em qualquer aparelho. */
+const fonte = (tam: number, peso: 400 | 500 = 400) => `${peso} ${tam}px Poppins, sans-serif`;
+
+/** A logo oficial, no mesmo desenho vetorial do aplicativo e do site. */
+const logoLargura = (altura: number) => (altura * LOGO_LARGURA) / LOGO_ALTURA;
+function logo(ctx: Ctx, x: number, y: number, altura: number, cor: string, alpha = 1) {
+  const e = altura / LOGO_ALTURA;
+  ctx.save();
+  ctx.globalAlpha = alpha; ctx.fillStyle = cor;
+  ctx.translate(x, y); ctx.scale(e, e);
+  ctx.translate(-824.186258, 3195.018671); ctx.scale(1, -1); // o mesmo de LOGO_TRANSFORMACAO
+  ctx.fill(new Path2D(LOGO_DESENHO));
+  ctx.restore();
+}
+
+/** Rótulo em maiúsculas espaçadas que nunca passa da largura. */
+function rotulo(ctx: Ctx, t: string, x: number, y: number, largura: number, corpo: number) {
+  let tam = corpo, espaco = 3.4;
+  const medir = () => { ctx.font = fonte(tam); return ctx.measureText(t).width + espaco * (t.length - 1); };
+  while (medir() > largura && tam > 11) { if (espaco > 0.8) espaco -= 0.4; else tam -= 0.5; }
+  textoEspacado(ctx, t, x, y, espaco);
+}
 
 /** O que o QR abre: o site público, já com o resultado. "Não autêntico" não tem código: vai só o número. */
 export function linkDoQr(c: { id: string; veredito?: string; sig?: string | null }): string {
@@ -52,6 +76,7 @@ function qr(ctx: Ctx, link: string, x: number, y: number, lado: number) {
 
 /** Imagem do certificado novo (2160 de largura). */
 export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unknown> = new Map()): Promise<string> {
+  await Promise.all(([400, 500] as const).map((p) => document.fonts.load(fonte(30, p)).catch(() => undefined)));
   const todas = await Promise.all((c.fotos ?? []).map(async (f) => ({ f, img: await carregarImg(f.src, cache) })));
   const fotos = todas.filter((x): x is { f: typeof x.f; img: HTMLImageElement } => Boolean(x.img));
   const cv = document.createElement("canvas");
@@ -61,7 +86,7 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
   const previa = !c.sig;
 
   // ---- medidas
-  ctx.font = fonte(68);
+  ctx.font = fonte(64, 500);
   const marca = linhas(ctx, c.marca?.trim() || "Marca não informada", LARGURA);
   ctx.font = fonte(32);
   const peca = linhas(ctx, [c.modelo, c.categoria].map((t) => t?.trim()).filter(Boolean).join(" · "), LARGURA);
@@ -84,7 +109,7 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
   const nCols = Math.min(dados.length || 1, porFileira);
   const entre = 40;
   const colW = (LARGURA - (nCols - 1) * entre) / nCols;
-  ctx.font = fonte(30);
+  ctx.font = fonte(29);
   const fileiras: { rotulo: string; linhas: string[] }[][] = [];
   for (let i = 0; i < dados.length; i += porFileira) fileiras.push(dados.slice(i, i + porFileira).map(([rotulo, t]) => ({ rotulo, linhas: linhas(ctx, t, colW) })));
   const alturas = fileiras.map((f) => 72 + Math.max(...f.map((x) => x.linhas.length)) * 38 + 18);
@@ -95,7 +120,7 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
     c.pontos?.length ? `${negativo ? "Irregularidades" : "Verificados"}: ${c.pontos.join(", ")}.` : "",
     c.observacoes?.trim() ?? "",
   ].filter(Boolean).join(" ");
-  ctx.font = fonte(28);
+  ctx.font = fonte(27);
   const laudo = linhas(ctx, texto, LARGURA);
   const laudoH = laudo.length ? 36 + 60 + laudo.length * 42 : 0;
 
@@ -116,8 +141,8 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
   ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
 
   // ---- cabeçalho
-  marcaNoCanvas(ctx, P, 62, 56, INK);
-  ctx.fillStyle = INK; ctx.font = fonte(28, MONO);
+  logo(ctx, P, 60, 62, INK);
+  ctx.fillStyle = INK; ctx.font = fonte(28, 500);
   textoEspacado(ctx, c.id, IMG_W - P, 104, 1.6, "right");
   ctx.font = fonte(19); ctx.fillStyle = MUTED;
   textoEspacado(ctx, "CERTIFICADO DE AUTENTICIDADE", P, 158, 5.5);
@@ -125,7 +150,7 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
 
   // ---- peça
   let y = 212;
-  ctx.font = fonte(68);
+  ctx.font = fonte(64, 500);
   marca.forEach((l) => { y += 76; ctx.fillText(l, P, y - 14); });
   ctx.font = fonte(32); ctx.fillStyle = MUTED;
   peca.forEach((l) => { y += 42; ctx.fillText(l, P, y - 4); });
@@ -144,11 +169,11 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
       const alt = Math.min(fotoW * 0.13, fotoH * 0.24);
       ctx.save();
       ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
-      marcaNoCanvas(ctx, x + (w - marcaLargura(alt)) / 2, yy + (fotoH - alt) / 2, alt, "#FFFFFF", 0.55);
+      logo(ctx, x + (w - logoLargura(alt)) / 2, yy + (fotoH - alt) / 2, alt, "#FFFFFF", 0.55);
       ctx.restore();
     }
     if (f.legenda?.trim()) {
-      ctx.font = fonte(18, MONO); ctx.fillStyle = MUTED;
+      ctx.font = fonte(18); ctx.fillStyle = MUTED;
       const [l, ...resto] = linhas(ctx, f.legenda.trim(), w - 14);
       ctx.fillText(resto.length ? `${l}…` : l, x, yy + fotoH + 24);
     }
@@ -163,8 +188,8 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
       const x = P + i * (colW + entre);
       if (i) { ctx.fillStyle = HAIR; ctx.fillRect(x - entre / 2, y + 22, 1, alturas[k] - 40); }
       ctx.fillStyle = MUTED;
-      rotuloAjustado(ctx, d.rotulo.toUpperCase(), x, y + 40, colW, 4, 19);
-      ctx.fillStyle = INK; ctx.font = fonte(30);
+      rotulo(ctx, d.rotulo.toUpperCase(), x, y + 40, colW, 18);
+      ctx.fillStyle = INK; ctx.font = fonte(29);
       d.linhas.forEach((l, j) => ctx.fillText(l, x, y + 82 + j * 38));
     });
     y += alturas[k];
@@ -175,7 +200,7 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
     if (dados.length) { ctx.fillStyle = HAIR; ctx.fillRect(P, y, LARGURA, 1); }
     ctx.fillStyle = MUTED; ctx.font = fonte(19);
     textoEspacado(ctx, "LAUDO DE AUTENTICAÇÃO", P, y + 40, 4);
-    ctx.fillStyle = "#333330"; ctx.font = fonte(28);
+    ctx.fillStyle = "#333330"; ctx.font = fonte(27);
     laudo.forEach((l, i) => ctx.fillText(l, P, y + 84 + i * 42));
     y += laudoH;
   }
@@ -210,15 +235,15 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
     ctx.fillText(nome || "—", P, yy);
     ctx.fillStyle = HAIR; ctx.fillRect(P, yy + 14, assW, 1.5);
     ctx.fillStyle = MUTED;
-    rotuloAjustado(ctx, papel.toUpperCase(), P, yy + 40, assW, 4, 17);
+    rotulo(ctx, papel.toUpperCase(), P, yy + 40, assW, 16);
   });
   y += blocoH;
 
   // ---- parecer
   ctx.fillStyle = v.cor; ctx.fillRect(P, y, LARGURA, faixaH);
-  ctx.fillStyle = "#FFFFFF"; ctx.font = fonte(62); ctx.textBaseline = "middle";
+  ctx.fillStyle = "#FFFFFF"; ctx.font = fonte(60, 500); ctx.textBaseline = "middle";
   ctx.fillText(v.curto, P + 34, y + faixaH / 2 + 3);
-  ctx.font = fonte(23, MONO); ctx.textAlign = "right"; ctx.globalAlpha = 0.9;
+  ctx.font = fonte(23); ctx.textAlign = "right"; ctx.globalAlpha = 0.9;
   ctx.fillText(`EMISSÃO ${fmtData(c.emissao ?? "")}`, IMG_W - P - 34, y + faixaH / 2 - 17);
   ctx.fillText(`VALIDADE ${c.validade ? fmtData(c.validade) : "PERMANENTE"}`, IMG_W - P - 34, y + faixaH / 2 + 19);
   ctx.globalAlpha = 1; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
@@ -226,7 +251,7 @@ export async function imagemDoCertificado(c: CertDesenho, cache: Map<string, unk
   // ---- rodapé
   const yRod = y + faixaH + 44;
   glifoInstagram(ctx, P, yRod - 19, 22, MUTED);
-  ctx.fillStyle = MUTED; ctx.font = fonte(20, MONO);
+  ctx.fillStyle = MUTED; ctx.font = fonte(20);
   ctx.fillText("@legitt.br", P + 32, yRod);
   ctx.textAlign = "right"; ctx.font = fonte(20);
   const site = SITE.replace(/^https:\/\/|\/$/g, "");
