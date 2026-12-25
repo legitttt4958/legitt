@@ -71,14 +71,17 @@ describe("loja parceira não acessa dados de outra, nem pelo banco", () => {
     expect(b.data!.map((c) => c.nome)).toEqual(["FR Club"]);
   });
 
-  it("cria solicitação só em nome da própria loja", async () => {
-    const ok = await lojaA.cli.from("solicitacoes").insert({ loja_id: suez, marca: "Prada", categoria: "Bolsa", criado_por: lojaA.id });
+  it("cria solicitação só em nome da própria loja, e só como nova", async () => {
+    const base = { cliente_nome: "Cliente da loja", email: "cliente@exemplo.com", categoria: "Bolsa" };
+    const ok = await lojaA.cli.rpc("criar_solicitacao", { p: { ...base, marca: "Prada", loja_id: fr } });
     expect(ok.error).toBeNull();
-    const outra = await lojaA.cli.from("solicitacoes").insert({ loja_id: fr, marca: "Gucci", categoria: "Bolsa", criado_por: lojaA.id });
-    expect(outra.error).not.toBeNull();
-    const pulandoEtapa = await lojaA.cli.from("solicitacoes").insert({ loja_id: suez, marca: "Dior", estado: "emitida", criado_por: lojaA.id });
-    expect(pulandoEtapa.error).not.toBeNull();
-    const b = await lojaB.cli.from("solicitacoes").insert({ loja_id: fr, marca: "Nike", categoria: "Tênis", criado_por: lojaB.id });
+    expect(ok.data.loja_id).toBe(suez); // a loja enviada é ignorada: vale a da pessoa
+    expect(ok.data.estado).toBe("recebida");
+    const direto = await lojaA.cli.from("solicitacoes").insert({ loja_id: suez, marca: "Dior", estado: "emitida", criado_por: lojaA.id });
+    expect(direto.error).not.toBeNull();
+    const pago = await lojaA.cli.rpc("confirmar_pagamento", { p_sol: ok.data.id });
+    expect(pago.error?.message).toMatch(/Só administrador e atendimento/);
+    const b = await lojaB.cli.rpc("criar_solicitacao", { p: { ...base, marca: "Nike", categoria: "Tênis" } });
     expect(b.error).toBeNull();
   });
 
